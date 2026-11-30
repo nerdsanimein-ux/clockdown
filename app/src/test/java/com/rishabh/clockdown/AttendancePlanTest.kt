@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.datetime.toKotlinLocalDate
 
 class AttendancePlanTest {
     private val ist = ZoneId.of("Asia/Kolkata")
@@ -40,7 +41,7 @@ class AttendancePlanTest {
     }
 
     @Test fun attendableSkipsOverAndAlreadyMarkedClasses() {
-        val marked = ClassRecord(today, listOf("09:00-09:54"), 1, 0, false)
+        val marked = ClassRecord(today.toKotlinLocalDate(), listOf("09:00-09:54"), 1, 0, false)
         val c = course("AB", 5, 7, listOf(marked))
         val s = snap(c)
         val events = listOf(cls("AB", today, 9), cls("AB", today, 10), cls("AB", today, 14), cls("AB", today.plusDays(1), 9), cls("ZZ", today, 15))
@@ -75,7 +76,7 @@ class AttendancePlanTest {
     }
 
     @Test fun leaveTodayOnlyCountsClassesNotMarkedYet() {
-        val done = ClassRecord(today, listOf("09:00-09:54"), 1, 0, false)
+        val done = ClassRecord(today.toKotlinLocalDate(), listOf("09:00-09:54"), 1, 0, false)
         val s = snap(course("AB", 5, 7, listOf(done)))
         val events = listOf(cls("AB", today, 9), cls("AB", today, 14))
         val out = AttendancePlan.leave(s, events, setOf(today), now, today, 75, 85, 75).single()

@@ -2,6 +2,7 @@
 
 package com.rishabh.clockdown
 
+import kotlinx.datetime.toJavaLocalDate
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -362,7 +363,7 @@ private fun SubjectScreen(c: CourseAtt, snap: AttSnapshot, events: List<Event>, 
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(r.date.format(DAY), style = MaterialTheme.typography.titleSmall)
+                            Text(r.date.toJavaLocalDate().format(DAY), style = MaterialTheme.typography.titleSmall)
                             if (r.slots.isNotEmpty()) Text(r.slots.joinToString(" · ") { it.replace("-", "–") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val n = maxOf(r.present, r.absent)

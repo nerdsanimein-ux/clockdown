@@ -21,94 +21,35 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.datetime.toJavaLocalDate
 
 // Attendance data lives only on this phone: in the app's private preferences (excluded from backups), never in a log,
 // a crash report or any other network call. The only thing that ever leaves is a failure TYPE (see AttendanceSync).
 
-enum class Zone { GREEN, YELLOW, RED }
-
-/** What one class (or a group of back-to-back periods) is marked as. */
-enum class Mark { PRESENT, ABSENT, OD }
-
-/** What a timetable class shows on screen: marked, or not marked yet. */
-enum class ClassMark { PRESENT, ABSENT, OD, NOT_MARKED }
-
 /**
- * One row of Amizone's attendance history. Back-to-back periods of one course come as ONE row with several time slots and
- * a count above 1 (a double period is present = 2), so counts always come from [present] and [absent], never from rows.
+ * null = nothing to say (course not in the list, or not tracked). Today's class with no row yet is [ClassMark.NOT_MARKED].
+ * Amizone's per-class timetable mark ([Event.amizoneMark]) wins: a history row covers back-to-back periods together
+ * (present 1, absent 1 for a double period), so on its own it can't say WHICH period was missed.
  */
-data class ClassRecord(val date: LocalDate, val slots: List<String>, val present: Int, val absent: Int, val od: Boolean) {
-    val mark: Mark? get() = when {
-        present > 0 -> if (od) Mark.OD else Mark.PRESENT
-        absent > 0 -> Mark.ABSENT
-        else -> null
+fun AttSnapshot.markFor(e: Event): ClassMark? {
+    val c = course(e.courseCode)?.takeIf { it.tracked } ?: return null
+    val at = java.time.Instant.ofEpochMilli(e.startMillis).atZone(AMIZONE_ZONE)
+    val hhmm = at.toLocalTime().format(HHMM)
+    val r = c.records.firstOrNull { it.date.toJavaLocalDate() == at.toLocalDate() && it.slots.any { s -> s.startsWith(hhmm) } }
+    when (e.amizoneMark) {
+        "A" -> return ClassMark.ABSENT
+        "P" -> return if (r?.od == true) ClassMark.OD else ClassMark.PRESENT
     }
-    val key get() = "$date ${slots.joinToString(",")}"
+    if (r == null) return ClassMark.NOT_MARKED
+    // A grouped row with both present and absent periods, and no per-class mark yet: don't guess.
+    if (r.present > 0 && r.absent > 0 && r.slots.size > 1) return ClassMark.NOT_MARKED
+    return when (r.mark) { Mark.PRESENT -> ClassMark.PRESENT; Mark.OD -> ClassMark.OD; Mark.ABSENT -> ClassMark.ABSENT; null -> ClassMark.NOT_MARKED }
 }
 
-/**
- * [tracked] is false for a course Amizone shows "NA" for. [cid]/[sgid] are what the history page is asked for, and [via]
- * which history page (see [AttendanceParse.historyRequest]): campuses differ.
- */
-data class CourseAtt(
-    val code: String, val name: String, val cid: String?, val sgid: String?,
-    val tracked: Boolean, val attended: Int, val total: Int, val records: List<ClassRecord>,
-    val via: String = AttendanceParse.VIA_MY_COURSES,
-)
-
-data class AttSnapshot(val courses: List<CourseAtt>, val updatedAt: Long) {
-    val counted get() = courses.filter { it.tracked && it.total > 0 }
-    val attended get() = counted.sumOf { it.attended }
-    val total get() = counted.sumOf { it.total }
-
-    fun course(code: String?) = courses.firstOrNull { it.code.equals(code, ignoreCase = true) }
-
-    /**
-     * null = nothing to say (course not in the list, or not tracked). Today's class with no row yet is [ClassMark.NOT_MARKED].
-     * Amizone's per-class timetable mark ([Event.amizoneMark]) wins: a history row covers back-to-back periods together
-     * (present 1, absent 1 for a double period), so on its own it can't say WHICH period was missed.
-     */
-    fun markFor(e: Event): ClassMark? {
-        val c = course(e.courseCode)?.takeIf { it.tracked } ?: return null
-        val at = java.time.Instant.ofEpochMilli(e.startMillis).atZone(AMIZONE_ZONE)
-        val hhmm = at.toLocalTime().format(HHMM)
-        val r = c.records.firstOrNull { it.date == at.toLocalDate() && it.slots.any { s -> s.startsWith(hhmm) } }
-        when (e.amizoneMark) {
-            "A" -> return ClassMark.ABSENT
-            "P" -> return if (r?.od == true) ClassMark.OD else ClassMark.PRESENT
-        }
-        if (r == null) return ClassMark.NOT_MARKED
-        // A grouped row with both present and absent periods, and no per-class mark yet: don't guess.
-        if (r.present > 0 && r.absent > 0 && r.slots.size > 1) return ClassMark.NOT_MARKED
-        return when (r.mark) { Mark.PRESENT -> ClassMark.PRESENT; Mark.OD -> ClassMark.OD; Mark.ABSENT -> ClassMark.ABSENT; null -> ClassMark.NOT_MARKED }
-    }
-}
 
 val AMIZONE_ZONE: java.time.ZoneId = java.time.ZoneId.of("Asia/Kolkata")
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
-/** The arithmetic. Whole numbers only, so a course exactly on a threshold lands on the right side of it. */
-object AttMath {
-    /** Amizone's own chart: green is ABOVE [green], yellow is [yellow] up to and including [green], red is below [yellow]. */
-    fun zone(attended: Int, total: Int, green: Int, yellow: Int): Zone = when {
-        attended * 100 > green * total -> Zone.GREEN
-        attended * 100 >= yellow * total -> Zone.YELLOW
-        else -> Zone.RED
-    }
-
-    /** Classes to attend in a row to reach [pct]%. 0 when already there. [pct] must be below 100. */
-    fun toReach(attended: Int, total: Int, pct: Int): Int {
-        val gap = pct * total - 100 * attended
-        return if (gap <= 0) 0 else (gap + (100 - pct) - 1) / (100 - pct)
-    }
-
-    /** Classes that can be missed while staying at or above [pct]%. */
-    fun canMiss(attended: Int, total: Int, pct: Int): Int = ((100 * attended - pct * total) / pct).coerceAtLeast(0)
-
-    /** Percent to one decimal, rounded DOWN so a course just under a line is never shown as being on it. */
-    fun percent(attended: Int, total: Int): String =
-        if (total == 0) "–" else String.format(Locale.US, "%.1f", Math.floorDiv(attended * 1000, total) / 10.0)
-}
 
 /** The minimum to stay above (75 by default; 80 and 85 are one tap away). Every "classes needed" and "can miss" number uses it. */
 val Context.attTarget get() = prefs.getInt("attTarget", 75)
@@ -132,88 +73,6 @@ fun attendanceAdvice(ctx: Context, c: CourseAtt): String {
     else AttMath.canMiss(c.attended, c.total, t).let { if (it == 0) "can't miss a class" else "can miss $it" }
 }
 
-/** Reads Amizone's two attendance pages. Pure text in, data out; throws [AttendanceFormatException] on anything unexpected. */
-object AttendanceParse {
-    class AttendanceFormatException(val kind: String) : Exception(kind)
-
-    const val LIST_MARKER = "data-title=\"Course Code\""
-    const val HISTORY_MARKER = "Attendance Details"
-    const val NO_RECORD = "Record Not Exit" // Amizone's own spelling: a course with no history at all
-
-    private val rowRx = Regex("<tr[^>]*>(.*?)</tr>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-    private val cellRx = Regex("<td[^>]*data-title=\"([^\"]*)\"[^>]*>(.*?)</td>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-    private val tagRx = Regex("<[^>]*>")
-    private val fraction = Regex("(\\d+)\\s*/\\s*(\\d+)")
-    // Which history a course's Attendance button opens. Most campuses (Gurugram, Noida) have the My Courses page; Gwalior's
-    // My Courses redirects to a "Flexi Courses" page, whose regular courses take one id and whose group subjects take two.
-    const val VIA_MY_COURSES = "foo"
-    const val VIA_FLEXI_ONE = "id"
-    const val VIA_FLEXI_GROUP = "flaxi"
-    private val ids = Regex("Fnattendance2\\('(\\d+)'\\s*,\\s*'(\\d+)'\\)")
-    private val flexiGroupIds = Regex("FnattendanceFlaxi\\('(\\d+)'\\s*,\\s*'(\\d+)'\\)")
-    private val flexiOneId = Regex("FnAttendance\\('(\\d+)'\\)")
-
-    /** The address and query that the course's own Attendance button asks for. */
-    fun historyRequest(c: CourseAtt): Pair<String, Map<String, String>> = when (c.via) {
-        VIA_FLEXI_ONE -> "/Academics/FlaxiCourses/_Attendance" to mapOf("id" to c.cid.orEmpty())
-        VIA_FLEXI_GROUP -> "/Academics/FlaxiCourses/_AttendanceDetailsFlaxi" to mapOf("cid" to c.cid.orEmpty(), "sgid" to c.sgid.orEmpty())
-        else -> "/Academics/MyCourses/_Attendancefoo" to mapOf("cid" to c.cid.orEmpty(), "sgid" to c.sgid.orEmpty())
-    }
-    private val slotRx = Regex("\\[(\\d\\d:\\d\\d)-(\\d\\d:\\d\\d)\\]")
-    private val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-
-    private fun text(html: String) = tagRx.replace(html, " ").replace("&nbsp;", " ").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
-    // trimEnd('\''): Gwalior's history page has a stray data-title="Timings Of Class''".
-    private fun cells(row: String) = cellRx.findAll(row).associate { it.groupValues[1].trim().trimEnd('\'').lowercase() to it.groupValues[2] }
-
-    /** The My Courses page: one entry per course, history left empty for the caller to fill. */
-    fun courses(html: String): List<CourseAtt> {
-        val out = rowRx.findAll(html).map { it.groupValues[1] }.filter { it.contains(LIST_MARKER) }.map { row ->
-            val c = cells(row)
-            val code = text(c["course code"] ?: throw AttendanceFormatException("list-format"))
-            val name = text(c["course name"] ?: c["subject name"] ?: throw AttendanceFormatException("list-format")) // a Flexi group subject: "Subject Name"
-            val cell = c["attendance"] ?: throw AttendanceFormatException("list-format")
-            val shown = text(cell)
-            val f = fraction.find(shown)
-            when {
-                code.isEmpty() -> throw AttendanceFormatException("list-format")
-                f != null -> {
-                    val (a, t) = f.groupValues[1].toInt() to f.groupValues[2].toInt()
-                    ids.find(cell)?.let { CourseAtt(code, name, it.groupValues[1], it.groupValues[2], true, a, t, emptyList()) }
-                        ?: flexiGroupIds.find(cell)?.let { CourseAtt(code, name, it.groupValues[1], it.groupValues[2], true, a, t, emptyList(), VIA_FLEXI_GROUP) }
-                        ?: flexiOneId.find(cell)?.let { CourseAtt(code, name, it.groupValues[1], null, true, a, t, emptyList(), VIA_FLEXI_ONE) }
-                        ?: CourseAtt(code, name, null, null, true, a, t, emptyList())
-                }
-                // Amizone doesn't track this course ("NA"): shown as "Not tracked".
-                shown.isEmpty() || shown.equals("NA", true) || shown.equals("N/A", true) || shown == "-" ->
-                    CourseAtt(code, name, null, null, false, 0, 0, emptyList())
-                else -> throw AttendanceFormatException("list-format")
-            }
-        }.toList()
-        if (out.isEmpty() || out.any { it.tracked && it.attended > it.total }) throw AttendanceFormatException("list-format")
-        return out
-    }
-
-    /** One course's history fragment. Newest first. */
-    fun history(html: String): List<ClassRecord> {
-        if (html.contains(NO_RECORD)) return emptyList()
-        if (!html.contains(HISTORY_MARKER)) throw AttendanceFormatException("history-format")
-        return try {
-            rowRx.findAll(html).map { it.groupValues[1] }.filter { it.contains("data-title=\"Sno\"", true) }.map { cells(it) }
-                // Gwalior's group subjects end with a "Total" row in the same columns (Sno 0, no date): not a class.
-                .filterNot { text(it["timings of class"].orEmpty()).equals("Total", true) && text(it["date of class"].orEmpty()).isEmpty() }
-                .map { c ->
-                fun n(k: String) = text(c[k] ?: throw AttendanceFormatException("history-format")).toInt()
-                ClassRecord(
-                    date = LocalDate.parse(text(c["date of class"] ?: throw AttendanceFormatException("history-format")), DATE),
-                    slots = slotRx.findAll(text(c["timings of class"].orEmpty())).map { it.groupValues[1] + "-" + it.groupValues[2] }.toList(),
-                    present = n("present"), absent = n("absent"),
-                    od = Regex("\\bOD\\b").containsMatchIn(text(c["remarks"].orEmpty())),
-                )
-            }.toList().sortedByDescending { it.date }
-        } catch (e: AttendanceFormatException) { throw e } catch (e: Exception) { throw AttendanceFormatException("history-format") }
-    }
-}
 
 /** Reading and writing the saved snapshot. */
 object AttendanceStore {
@@ -243,7 +102,7 @@ object AttendanceStore {
                 c.optString("sgid").ifBlank { null }.takeIf { !c.isNull("sgid") }, c.getBoolean("tracked"), c.getInt("a"), c.getInt("t"),
                 c.getJSONArray("records").let { rs ->
                     (0 until rs.length()).map { rs.getJSONObject(it) }.map { r ->
-                        ClassRecord(LocalDate.parse(r.getString("d")), r.getJSONArray("s").let { a -> (0 until a.length()).map(a::getString) }, r.getInt("p"), r.getInt("x"), r.getBoolean("od"))
+                        ClassRecord(kotlinx.datetime.LocalDate.parse(r.getString("d")), r.getJSONArray("s").let { a -> (0 until a.length()).map(a::getString) }, r.getInt("p"), r.getInt("x"), r.getBoolean("od"))
                     }
                 },
                 c.optString("via", AttendanceParse.VIA_MY_COURSES), // saved before 2.2: always My Courses
@@ -261,7 +120,7 @@ object AttendanceChanges {
     /** Rows that are new or changed, dated today or yesterday (a long-offline phone doesn't spray a week of old news). */
     fun marks(old: AttSnapshot, new: AttSnapshot, today: LocalDate): List<MarkNote> = new.courses.filter { it.tracked }.flatMap { c ->
         val before = old.course(c.code)?.records?.associate { it.key to it.mark }.orEmpty()
-        c.records.filter { it.mark != null && !it.date.isBefore(today.minusDays(1)) && before[it.key] != it.mark }
+        c.records.filter { it.mark != null && !it.date.toJavaLocalDate().isBefore(today.minusDays(1)) && before[it.key] != it.mark }
             // A double period with any absence is news about the absence, not "Marked present".
             .map { MarkNote(c, if (it.absent > 0) Mark.ABSENT else it.mark!!) }
     }

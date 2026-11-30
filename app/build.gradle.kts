@@ -83,6 +83,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":shared")) // code shared with the iPhone app (see shared/)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
