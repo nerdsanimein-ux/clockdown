@@ -15,7 +15,8 @@ kotlin {
         withHostTestBuilder {}
         androidResources.enable = true // the shared font (composeResources) has to reach the Android app
     }
-    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+    // iosX64: the iPhone simulator on Intel Macs, which is where the cloud check runs (GitHub's Apple Silicon Macs are often full).
+    listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach {
         it.binaries.framework { baseName = "Shared"; isStatic = true }
     }
     sourceSets {
