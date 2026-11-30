@@ -4,7 +4,10 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.rishabh.clockdown.ui.theme.ClockdownTheme
 
 /**
- * What the iPhone app shows: for now the demo (made-up data, everything in memory) until the iPhone's own storage and
- * Amizone sign-in are built. [startTab] opens on a tab (0 Home, 1 Attendance, 2 LMS, 3 Community); the cloud screenshots use it.
+ * What the iPhone app shows: the real app (timers on the phone, Amizone once signed in), or with [demo] the made-up data
+ * (for the cloud screenshots, and later App Store review). [startTab] opens on a tab (0 Home, 1 Attendance, 2 LMS,
+ * 3 Community); [signIn] opens straight on the Amizone sign-in.
  */
-fun MainViewController(startTab: Int = 0) = ComposeUIViewController { ClockdownTheme { DemoApp(startTab) } }
+fun MainViewController(startTab: Int, demo: Boolean, signIn: Boolean) = ComposeUIViewController {
+    ClockdownTheme { if (demo) DemoApp(startTab) else IosApp(startTab, signIn) }
+}

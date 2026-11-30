@@ -13,10 +13,10 @@ struct iOSApp: App {
 
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        // "-tab N" opens on a tab (used by the cloud screenshots).
+        // Launch arguments, used by the cloud screenshots: "-tab N", "-demo" (made-up data), "-signin" (open the Amizone sign-in).
         let args = ProcessInfo.processInfo.arguments
         let tab = args.firstIndex(of: "-tab").flatMap { i in i + 1 < args.count ? Int32(args[i + 1]) : nil } ?? 0
-        return MainViewControllerKt.MainViewController(startTab: tab)
+        return MainViewControllerKt.MainViewController(startTab: tab, demo: args.contains("-demo"), signIn: args.contains("-signin"))
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
