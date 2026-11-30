@@ -1,11 +1,7 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, kotlin.time.ExperimentalTime::class)
 
 package com.rishabh.clockdown
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.text.format.DateFormat
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -36,7 +32,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,34 +54,39 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.toInstant
 
-/** Full-screen add/edit: a live preview of the card on top, the essentials next, then everything that changes its look. */
+/**
+ * Full-screen add/edit: a live preview of the card on top, the essentials next, then everything that changes its look.
+ * [widgetSection] is the phone's own widget-look picker (Android's home-screen widgets); it gets the live preview and sets
+ * the widget style id. [initialWidgetStyle] is what it starts on.
+ */
 @Composable
-fun EditScreen(event: Event, onClose: () -> Unit, onSave: (Event) -> Unit, onDelete: (() -> Unit)?, onAddToHome: ((Event) -> Unit)? = null) {
-    val ctx = LocalContext.current
-    BackHandler(onBack = onClose)
+fun EditScreen(
+    event: Event, onClose: () -> Unit, onSave: (Event) -> Unit, onDelete: (() -> Unit)?, onAddToHome: ((Event) -> Unit)? = null,
+    initialWidgetStyle: String? = event.widgetStyle,
+    widgetSection: (@Composable (preview: Event, onWidgetStyle: (String) -> Unit) -> Unit)? = null,
+) {
+    val pickers = rememberDateTimePickers()
+    PlatformBack(onBack = onClose)
 
     var name by remember { mutableStateOf(event.name) }
     var emoji by remember { mutableStateOf(event.emoji ?: "⏰") }
     var color by remember { mutableIntStateOf(if (event.id == 0) (0 until PALETTE_SIZE).random() else event.colorIndex()) }
     var style by remember { mutableIntStateOf(if (event.id == 0) 0 else event.styleIndex()) }
-    var start by remember { mutableStateOf(event.startMillis.toLocal()) }
+    var start by remember { mutableStateOf(localTime(event.startMillis)) }
     var alarm by remember { mutableStateOf(event.alarmMinutes.toString()) }
-    var widget by remember { mutableStateOf(WidgetStyle.of(event.widgetStyle) ?: WidgetStyle.CARD) }
-    var backdrop by remember { mutableStateOf(Backdrop.DARK) }
+    var widget by remember { mutableStateOf(initialWidgetStyle) }
 
-    val millis = start.atZone(zone).toInstant().toEpochMilli()
-    val inFuture = millis > System.currentTimeMillis()
+    val millis = start.toInstant(here).toEpochMilliseconds()
+    val inFuture = millis > nowMillis()
     val preview = event.copy(
-        name = name, startMillis = millis, emoji = emoji, colorIdx = color, progressStyle = style, widgetStyle = widget.id,
+        name = name, startMillis = millis, emoji = emoji, colorIdx = color, progressStyle = style, widgetStyle = widget,
         alarmMinutes = alarm.toIntOrNull() ?: 0,
     )
 
@@ -116,7 +116,7 @@ fun EditScreen(event: Event, onClose: () -> Unit, onSave: (Event) -> Unit, onDel
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                EventCard(preview, System.currentTimeMillis(), Modifier.width(230.dp))
+                EventCard(preview, nowMillis(), Modifier.width(230.dp))
             }
 
             OutlinedTextField(
@@ -126,17 +126,11 @@ fun EditScreen(event: Event, onClose: () -> Unit, onSave: (Event) -> Unit, onDel
 
             Section("When") {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PickerButton("📅  " + start.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), Modifier.weight(1f)) {
-                        DatePickerDialog(
-                            ctx, { _, y, m, d -> start = LocalDateTime.of(LocalDate.of(y, m + 1, d), start.toLocalTime()) },
-                            start.year, start.monthValue - 1, start.dayOfMonth,
-                        ).show()
+                    PickerButton("📅  " + mediumDateText(millis), Modifier.weight(1f)) {
+                        pickers.pickDate(start.date) { d -> start = LocalDateTime(d, start.time) }
                     }
-                    PickerButton("🕘  " + start.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), Modifier.weight(1f)) {
-                        TimePickerDialog(
-                            ctx, { _, h, m -> start = start.withHour(h).withMinute(m) },
-                            start.hour, start.minute, DateFormat.is24HourFormat(ctx),
-                        ).show()
+                    PickerButton("🕘  " + shortTimeText(millis), Modifier.weight(1f)) {
+                        pickers.pickTime(start.hour, start.minute) { h, m -> start = LocalDateTime(start.date, LocalTime(h, m)) }
                     }
                 }
                 if (!inFuture) Text("Pick a time in the future", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -192,11 +186,8 @@ fun EditScreen(event: Event, onClose: () -> Unit, onSave: (Event) -> Unit, onDel
                 }
             }
 
-            Section("Widget style") {
-                BackdropChooser(backdrop) { backdrop = it }
-                val now = System.currentTimeMillis()
-                StylePicker(widget, { it?.let { s -> widget = s } }, backdrop) { c, st, light -> Widgets.timerView(c, preview, st, now, null, light) }
-                Text(widget.blurb, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (widgetSection != null) Section("Widget style") {
+                widgetSection(preview) { widget = it }
                 onAddToHome?.takeIf { event.id != 0 }?.let { OutlinedButton(onClick = { it(event.copy(name = name.trim())) }) { Text("Add to home screen") } }
             }
 

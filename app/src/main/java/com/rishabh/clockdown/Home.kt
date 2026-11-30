@@ -355,6 +355,8 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
                         }
                     },
                     onAddToHome = { pinEvent = it },
+                    initialWidgetStyle = (WidgetStyle.of(e.widgetStyle) ?: WidgetStyle.CARD).id,
+                    widgetSection = { preview, set -> AndroidWidgetStyleSection(preview, set) },
                     onDelete = if (e.id == 0) null else {
                         {
                             editorOpen = false
