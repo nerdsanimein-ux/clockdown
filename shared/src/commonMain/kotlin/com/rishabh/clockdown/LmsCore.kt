@@ -275,7 +275,7 @@ object LmsParse {
     fun moodleText(ms: Long, zone: TimeZone = AMIZONE_TZ): String {
         val t = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone)
         val h12 = (t.hour % 12).let { if (it == 0) 12 else it }
-        return "${weekdays[t.dayOfWeek.ordinal]}, ${t.dayOfMonth} ${months[t.month.ordinal]} ${t.year}, $h12:${t.minute.toString().padStart(2, '0')} ${if (t.hour < 12) "AM" else "PM"}"
+        return "${weekdays[t.dayOfWeek.ordinal]}, ${t.day} ${months[t.month.ordinal]} ${t.year}, $h12:${t.minute.toString().padStart(2, '0')} ${if (t.hour < 12) "AM" else "PM"}"
     }
 
     // ------------------------------------------------------------ Moodle: a course page

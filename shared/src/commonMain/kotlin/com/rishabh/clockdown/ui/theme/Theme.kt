@@ -2,9 +2,9 @@ package com.rishabh.clockdown.ui.theme
 
 
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -44,11 +44,12 @@ private val ExpressiveShapes = Shapes(
 
 @Composable
 fun ClockdownTheme(darkTheme: Boolean = ThemeMode.isDark(), content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) Dark else Light,
-        typography = Typography,
-        shapes = ExpressiveShapes,
-        motionScheme = MotionScheme.expressive(), // spring-based motion for every built-in component
-        content = content,
-    )
+    PlatformMaterialTheme(if (darkTheme) Dark else Light, clockdownTypography(), ExpressiveShapes, content)
 }
+
+/**
+ * MaterialTheme with each platform's best motion: Android gets Material's expressive (spring-based) motion for every
+ * built-in component; Compose on iPhone keeps that API internal for now, so it uses the standard motion.
+ */
+@Composable
+internal expect fun PlatformMaterialTheme(colorScheme: ColorScheme, typography: Typography, shapes: Shapes, content: @Composable () -> Unit)
