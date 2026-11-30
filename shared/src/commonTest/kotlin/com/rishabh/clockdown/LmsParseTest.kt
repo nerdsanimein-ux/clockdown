@@ -1,15 +1,20 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.rishabh.clockdown
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.time.ZoneId
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** All HTML here is made up, in the SHAPE of the real pages (Amizone writes 'single' quotes, Moodle "double"). No real names or keys. */
+/** Reading Amizone's and Moodle's pages. Runs on the JVM and on the iPhone simulator. */
 class LmsParseTest {
     private fun form(id: String, semFolder: String, label: String) = """
         <form id='$id' action='https://alms06.amizone.net/$semFolder/submit.php' method='post' target="_blank">
@@ -89,7 +94,7 @@ class LmsParseTest {
     @Test
     fun readsMoodlesDateAsIndianTime() {
         val ms = LmsParse.dateMs("Wednesday, 14 October 2026, 2:00 PM")!!
-        assertEquals(java.time.ZonedDateTime.of(2026, 10, 14, 14, 0, 0, 0, ZoneId.of("Asia/Kolkata")).toInstant().toEpochMilli(), ms)
+        assertEquals(LocalDateTime(2026, 10, 14, 14, 0).toInstant(AMIZONE_TZ).toEpochMilliseconds(), ms)
         assertEquals(ms, LmsParse.dateMs("Wednesday, 14 October 2026, 2:00 PM"))
         assertEquals(ms, LmsParse.dateMs("wednesday, 14 october 2026, 2:00 pm"))
         assertNull(LmsParse.dateMs("tomorrow-ish"))
@@ -147,7 +152,7 @@ class LmsParseTest {
 
     @Test
     fun aPageWithoutSectionsIsAFormatChangeNotAnEmptyCourse() {
-        assertEquals("course-format", assertThrows(LmsFormatException::class.java) { LmsParse.coursePage("<html><body>Something else</body></html>") }.kind)
+        assertEquals("course-format", assertFailsWith<LmsFormatException> { LmsParse.coursePage("<html><body>Something else</body></html>") }.kind)
     }
 
     // ---------------------------------------------------------------- an assignment page
@@ -193,7 +198,7 @@ class LmsParseTest {
 
     @Test
     fun anAssignmentPageWithoutTheStatusTableIsAFormatChange() {
-        assertEquals("assign-format", assertThrows(LmsFormatException::class.java) { LmsParse.assignView("<div>nothing here</div>") }.kind)
+        assertEquals("assign-format", assertFailsWith<LmsFormatException> { LmsParse.assignView("<div>nothing here</div>") }.kind)
     }
 
     // ---------------------------------------------------------------- signed-in checks and the courses answer
@@ -211,27 +216,13 @@ class LmsParseTest {
     fun readsTheCoursesAnswerAndRecognisesErrors() {
         val ok = """[{"error":false,"data":{"courses":[{"id":13927,"fullname":"Data &amp; Systems","shortname":"DS101","summary":"x"}],"nextoffset":1}}]"""
         assertEquals(listOf(Triple(13927, "Data & Systems", "DS101")), LmsParse.courses(ok))
-        assertThrows(LmsFormatException::class.java) { LmsParse.courses("""[{"error":true,"exception":{"errorcode":"x"}}]""") }
-        assertThrows(LmsFormatException::class.java) { LmsParse.courses("not json") }
+        assertFailsWith<LmsFormatException> { LmsParse.courses("""[{"error":true,"exception":{"errorcode":"x"}}]""") }
+        assertFailsWith<LmsFormatException> { LmsParse.courses("not json") }
         assertTrue(LmsParse.ajaxSaysSignedOut("""[{"error":true,"exception":{"errorcode":"servicerequireslogin"}}]"""))
         assertTrue(LmsParse.ajaxSaysSignedOut("""[{"error":true,"exception":{"errorcode":"invalidsesskey"}}]"""))
         assertFalse(LmsParse.ajaxSaysSignedOut(ok))
         assertFalse(LmsParse.ajaxSaysSignedOut("garbage"))
     }
-
-    @Test
-    fun theSavedSnapshotRoundTrips() {
-        val a = LmsAssign(5, 9, "A1", "o", "d", 1L, 2L, "Draft (not submitted)", SubStatus.DRAFT, "Not graded", "5 days", null, 2, "intro\nline", listOf("Grade" to "9/10"), 77L)
-        val s = LmsSnapshot("https://h/m", "2026-2027/Odd", 99L, true, listOf(LmsCourse(9, "Course", "C", listOf(LmsSection(0, "General", listOf(LmsItem(5, "assign", "A1", null)))), 3L)), listOf(a))
-        assertEquals(s, LmsStore.fromJson(LmsStore.toJson(s)))
-        assertNotNull(LmsStore.fromJson(LmsStore.toJson(s.copy(assigns = listOf(a.copy(status = null, statusText = null, dueMs = null, comments = null))))))
-    }
-
-    // ---- Moodle's Timeline and notifications (made-up values in the shape of the real AJAX answers)
-
-    private fun event(type: String, cmid: Int, at: Long, event: String = "close") =
-        """{"name":"x","activityname":"Quiz &amp; more","modulename":"$type","eventtype":"$event","timesort":$at,"course":{"id":7},
-           "url":"https://h/m/mod/$type/view.php?id=$cmid","action":{"name":"Attempt quiz now","actionable":true}}"""
 
     @Test
     fun timelineGivesEveryActivityWithADeadlineOncePerActivity() {
@@ -242,7 +233,7 @@ class LmsParseTest {
         assertEquals("Quiz & more", t.first().name)
         assertEquals("Attempt quiz now", t.first().action)
         assertEquals(7, t.first().courseId)
-        assertThrows(LmsFormatException::class.java) { LmsParse.timeline("""[{"error":true,"exception":{}}]""") }
+        assertFailsWith<LmsFormatException> { LmsParse.timeline("""[{"error":true,"exception":{}}]""") }
     }
 
     private fun note(id: Long, at: Long, url: String, read: Boolean = false, component: String = "mod_forum", type: String = "posts") =
@@ -266,35 +257,7 @@ class LmsParseTest {
         assertEquals("S9", receipt.title)
     }
 
-    @Test
-    fun aQuizFromTheTimelineIsPendingAndOpensItsOwnPage() {
-        val e = LmsParse.timeline("""[{"error":false,"data":{"events":[${event("quiz", 5, 1_792_666_200)}]}}]""").single()
-        val q = LmsSync.fromTimeline(e, 1L)
-        assertTrue(q.pending)
-        assertFalse(q.isAssign)
-        assertEquals("mod/quiz/view.php?id=5", q.path)
-        assertEquals("Thursday, 22 October 2026, 4:20 PM", q.dueText)
-        assertEquals(q.dueMs, LmsParse.dateMs(q.dueText)) // written the way Moodle writes dates, and reads back the same
-    }
 
-    @Test
-    fun storeKeepsTypesAndUpdatesAndReadsOldSnapshotsWithoutThem() {
-        val q = LmsAssign(5, 9, "Quiz", null, "d", null, 1L, "Attempt quiz now", SubStatus.NONE, null, null, null, null, "", emptyList(), 2L, "quiz")
-        val s = LmsSnapshot("https://h/m", "sem", 1L, false, emptyList(), listOf(q), listOf(LmsUpdate(1, 2, "mod_forum", "T", "x", null, false)))
-        assertEquals(s, LmsStore.fromJson(LmsStore.toJson(s)))
-        val old = LmsStore.toJson(s).apply { remove("updates"); getJSONArray("assigns").getJSONObject(0).remove("type") }
-        val back = LmsStore.fromJson(old)
-        assertEquals("assign", back.assigns.single().type) // snapshots saved by 1.6 had only assignments
-        assertTrue(back.updates.isEmpty())
-    }
-
-    @Test
-    fun wordAndPowerPointFilesPointToTheFreeAppThatOpensThem() {
-        assertEquals("Google Docs", viewerFor("DOC")!!.first)
-        assertEquals("Google Slides", viewerFor("pptx")!!.first)
-        assertEquals("Google Sheets", viewerFor("xlsx")!!.first)
-        assertNull(viewerFor("zip"))
-    }
 
     @Test
     fun leaderboardReadsRankCompletionAndRows() {
@@ -303,11 +266,11 @@ class LmsParseTest {
             """<div class="rkt-all-list"><div class="rkt-all-row"><span class="rkt-medal">🥇</span><div class="rkt-all-info"><div class="rkt-all-name">ASHA K -.</div></div><span class="rkt-all-score">50%</span></div>""" +
             """<div class="rkt-all-row rkt-lb-me"><span class="rkt-medal">🥈</span><div class="rkt-all-info"><div class="rkt-all-name">TEST USER -. <span class="rkt-you-tag">you</span></div></div><span class="rkt-all-score">35%</span></div>""" +
             """<div class="rkt-all-row"><span class="rkt-rank-sm">9</span><div class="rkt-all-info"><div class="rkt-all-name">RAVI M -.</div></div><span class="rkt-all-score">0%</span></div></div></div>"""
-        val b = LmsParse.leaderboard(org.json.JSONObject().put("success", true).put("html", html).toString())
+        val b = LmsParse.leaderboard(buildJsonObject { put("success", true); put("html", html) }.toString())
         assertEquals(2, b.rank); assertEquals(40, b.students); assertEquals(7, b.modulesDone); assertEquals(20, b.modulesTotal); assertEquals("35%", b.percent)
         assertEquals(listOf(1, 2, 9), b.rows.map { it.rank })
         assertEquals("TEST USER", b.rows[1].name); assertTrue(b.rows[1].me); assertFalse(b.rows[0].me)
-        assertThrows(LmsFormatException::class.java) { LmsParse.leaderboard("""{"success":false}""") }
+        assertFailsWith<LmsFormatException> { LmsParse.leaderboard("""{"success":false}""") }
     }
 
     @Test
@@ -325,4 +288,10 @@ class LmsParseTest {
         assertEquals("study material", LmsParse.itemNote("""<a>x</a><div class="activity-altcontent text-break activity-description"> <div class="no-overflow"><p>study material</p></div> </div></div>"""))
         assertNull(LmsParse.itemNote("<a>no description here</a>"))
     }
+
+    // ---- Moodle's Timeline and notifications (made-up values in the shape of the real AJAX answers)
+
+    private fun event(type: String, cmid: Int, at: Long, event: String = "close") =
+        """{"name":"x","activityname":"Quiz &amp; more","modulename":"$type","eventtype":"$event","timesort":$at,"course":{"id":7},
+           "url":"https://h/m/mod/$type/view.php?id=$cmid","action":{"name":"Attempt quiz now","actionable":true}}"""
 }

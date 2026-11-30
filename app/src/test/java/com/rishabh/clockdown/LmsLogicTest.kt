@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.ZoneId
+import kotlinx.datetime.toKotlinTimeZone
 
 class LmsSsoTest {
     private lateinit var server: MockWebServer
@@ -136,7 +137,7 @@ class LmsLogicTest {
             due("late", at(7, 14)), due("tonight", at(8, 23)), due("tomorrow", at(9, 9)), due("nextweek", at(15, 9)),
             due("later", at(30, 9)), due("nodate", null), due("done", at(9, 9), SubStatus.SUBMITTED), due("draft", at(9, 10), SubStatus.DRAFT),
         )
-        val g = LmsDue.grouped(all, now, ist)
+        val g = LmsDue.grouped(all, now, ist.toKotlinTimeZone())
         assertEquals(listOf("late"), g[DueGroup.OVERDUE]!!.map { it.name })
         assertEquals(listOf("tonight"), g[DueGroup.TODAY]!!.map { it.name })
         assertEquals(listOf("tomorrow", "draft", "nextweek"), g[DueGroup.WEEK]!!.map { it.name })

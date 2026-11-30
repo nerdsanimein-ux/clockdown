@@ -2,6 +2,7 @@
 
 package com.rishabh.clockdown
 
+import kotlinx.datetime.toKotlinTimeZone
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -189,7 +190,7 @@ private fun Empty(connected: Boolean, refreshing: Boolean, failure: String?) {
 // ---------------------------------------------------------------- Due soon
 
 private fun LazyListScope.dueSoon(snap: LmsSnapshot, now: Long, submittedOpen: Boolean, toggleSubmitted: () -> Unit, onAssign: (Int) -> Unit) {
-    val groups = LmsDue.grouped(snap.assigns, now, zone)
+    val groups = LmsDue.grouped(snap.assigns, now, zone.toKotlinTimeZone())
     val submitted = LmsDue.submitted(snap.assigns)
     if (groups.isEmpty()) item {
         Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -245,7 +246,7 @@ private fun AssignRow(a: LmsAssign, course: LmsCourse?, now: Long, onClick: () -
                     if (a.pending) LmsText.countdown(left) else "Done", style = MaterialTheme.typography.titleMedium,
                     color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                Text(LmsText.dueShort(a.dueMs, zone), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(LmsText.dueShort(a.dueMs!!, zone), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

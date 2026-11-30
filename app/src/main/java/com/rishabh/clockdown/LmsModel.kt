@@ -3,109 +3,11 @@ package com.rishabh.clockdown
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
-import java.time.ZoneId
 
-// The LMS (Amity's Moodle) data lives only on this phone: in the app's private "lms_data" preferences, which backups exclude
-// (see backup_rules.xml), wiped on sign-out, never in a log, a crash report or any other network call.
-
-/** What Moodle itself says about a submission, reduced to what the app has to decide on. The words shown are always Moodle's own. */
-enum class SubStatus { SUBMITTED, DRAFT, NONE, OTHER }
-
-/** One thing in a course (a file, a link, a quiz, an assignment...). Its page is `mod/<type>/view.php?id=<cmid>`. */
-data class LmsItem(
-    val cmid: Int, val type: String, val name: String, val badge: String?,
-    /** The teacher's short note under the item ("study material", the assignment's question...), as plain text. */
-    val note: String? = null,
-    /** Moodle's own date lines for it ("Opened: ... · Due: ..."), as plain text. */
-    val dates: String? = null,
-    /** For a "video" (a YouTube video in a section's description, not a Moodle activity): its YouTube address. */
-    val url: String? = null,
-) {
-    val path get() = "mod/$type/view.php?id=$cmid"
-}
-
-data class LmsSection(val number: Int, val title: String, val items: List<LmsItem>)
-
-/** A course's leaderboard, from Amity's rank tracker (the "Leader Board" button on Moodle's course page). Read on demand, never saved. */
-data class LmsBoard(val rank: Int?, val students: Int?, val modulesDone: Int?, val modulesTotal: Int?, val percent: String?, val rows: List<LmsBoardRow>)
-
-data class LmsBoardRow(val rank: Int, val name: String, val percent: String, val me: Boolean)
-
-/** [sections] is empty and [readAt] 0 until the course's own page has been read. */
-data class LmsCourse(val id: Int, val name: String, val shortName: String, val sections: List<LmsSection>, val readAt: Long)
-
-/**
- * One assignment. The dates come from the course page; everything under them from the assignment's own page, so those are
- * null until it has been read. [statusText] is Moodle's exact words ("Draft (not submitted)"); [status] is only the
- * app's reading of them, and is SUBMITTED only when Moodle says so.
- */
-data class LmsAssign(
-    val cmid: Int, val courseId: Int, val name: String,
-    val openText: String?, val dueText: String?, val openMs: Long?, val dueMs: Long?,
-    val statusText: String?, val status: SubStatus?, val gradingText: String?, val remainingText: String?, val modifiedText: String?,
-    val comments: Int?, val intro: String, val feedback: List<Pair<String, String>>, val fetchedAt: Long,
-    /** "assign", or another activity with a deadline that only Moodle's Timeline told us about ("quiz", ...). */
-    val type: String = "assign",
-) {
-    /** Not submitted as far as Moodle has told us (an unread page counts as not submitted: better a reminder too many). */
-    val pending get() = status != SubStatus.SUBMITTED
-    val isAssign get() = type == "assign"
-    val path get() = "mod/$type/view.php?id=$cmid"
-    val uploadPath get() = "mod/assign/view.php?id=$cmid&action=editsubmission"
-}
-
-/**
- * One of Moodle's own notifications (the bell on the LMS website): an announcement or forum post, a grade, feedback, a
- * submission receipt. [text] and [title] are Moodle's words; [url] is the page it points to.
- */
-data class LmsUpdate(val id: Long, val at: Long, val kind: String, val title: String, val text: String, val url: String?, val read: Boolean)
-
-/** [updatedAt] is when everything was last read cleanly; [partial] means the latest read could not read some page. */
-data class LmsSnapshot(
-    val base: String, val semester: String, val updatedAt: Long, val partial: Boolean,
-    val courses: List<LmsCourse>, val assigns: List<LmsAssign>, val updates: List<LmsUpdate> = emptyList(),
-) {
-    fun course(id: Int) = courses.firstOrNull { it.id == id }
-    fun assign(cmid: Int) = assigns.firstOrNull { it.cmid == cmid }
-    fun courseOf(a: LmsAssign) = course(a.courseId)
-    fun pendingIn(courseId: Int) = assigns.count { it.courseId == courseId && it.pending }
-    fun itemCount() = courses.sumOf { c -> c.sections.sumOf { it.items.size } }
-}
+// The LMS types and the Due soon logic are in the shared module (LmsCore.kt); saving them stays here.
 
 /** One accent colour per course, the same on every screen and the widget. */
 fun lmsColor(courseId: Int) = Math.floorMod(courseId, PALETTE_SIZE)
-
-enum class DueGroup(val label: String) { OVERDUE("Overdue"), TODAY("Today"), WEEK("This week"), LATER("Later") }
-
-/** The "Due soon" list: what is pending, grouped by how soon, and what is already handed in. Pure, so every edge can be tested. */
-object LmsDue {
-    fun group(a: LmsAssign, now: Long, zone: ZoneId): DueGroup {
-        val due = a.dueMs ?: return DueGroup.LATER
-        if (due < now) return DueGroup.OVERDUE
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val day = Instant.ofEpochMilli(due).atZone(zone).toLocalDate()
-        return when {
-            day == today -> DueGroup.TODAY
-            day <= today.plusDays(7) -> DueGroup.WEEK
-            else -> DueGroup.LATER
-        }
-    }
-
-    private val order = compareBy<LmsAssign>({ it.dueMs ?: Long.MAX_VALUE }, { it.name })
-
-    fun grouped(assigns: List<LmsAssign>, now: Long, zone: ZoneId): Map<DueGroup, List<LmsAssign>> =
-        assigns.filter { it.pending }.sortedWith(order).groupBy { group(it, now, zone) }
-
-    fun submitted(assigns: List<LmsAssign>) = assigns.filter { !it.pending }.sortedWith(order)
-
-    /** The next few not-yet-submitted assignments that are still open to hand in, soonest first (for the widget). */
-    fun next(assigns: List<LmsAssign>, now: Long, max: Int) =
-        assigns.filter { it.pending && (it.dueMs ?: Long.MAX_VALUE) >= now - OVERDUE_GRACE_MS }.sortedWith(order).take(max)
-
-    /** A just-missed deadline stays visible for a day, so the widget doesn't silently drop what is now overdue. */
-    const val OVERDUE_GRACE_MS = 24 * 3_600_000L
-}
 
 /** Saving and loading the snapshot. One JSON string; any problem reading it just means "nothing saved". */
 object LmsStore {
