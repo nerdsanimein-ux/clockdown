@@ -27,6 +27,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(compose.components.resources)
+            implementation(libs.compose.lifecycle.runtime) // resume events (re-check Moodle after an upload); Compose Multiplatform 1.10.3's own version
             implementation(libs.compose.material.icons.core) // the same icons as the app's (androidx material-icons-core on Android)
             api(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json) // reading Amizone's JSON (no compiler plugin needed)

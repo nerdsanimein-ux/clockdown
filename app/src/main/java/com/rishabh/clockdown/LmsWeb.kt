@@ -225,7 +225,7 @@ class LmsWebActivity : ComponentActivity() {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(name); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                         })
                     }
-                    noViewer?.let { NoViewerDialog(it) { noViewer = null } }
+                    noViewer?.let { NoViewerDialog(LmsFile(it.name, it), AndroidLmsActions(this@LmsWebActivity)) { noViewer = null } }
                     if (sendStuck) AlertDialog(
                         onDismissRequest = { sendStuck = false },
                         title = { Text("The quiz page is taking too long") },

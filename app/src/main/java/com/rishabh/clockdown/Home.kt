@@ -285,7 +285,7 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
       Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) {
         CompositionLocalProvider(LocalUnconfirmed provides (unconfirmedSince != null), LocalAttendance provides attendance) { if (tab == 3) CommunityTab() else if (tab == 2) LmsTab(
             snap = lms, connected = connected, expired = expired, failure = lmsProblem, refreshing = lmsSyncing || syncing,
-            onRefresh = ::refreshLms, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) }, onChanged = { tick++ }, openCmid = lmsCmid,
+            onRefresh = ::refreshLms, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) }, onChanged = { tick++ }, openCmid = lmsCmid, actions = remember { AndroidLmsActions(ctx) },
         ) else if (tab == 1) AttendanceTab(
             snap = attendance, events = events, connected = connected, expired = expired, failure = attFailure, refreshing = attSyncing,
             onRefresh = ::refreshAttendance, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) },

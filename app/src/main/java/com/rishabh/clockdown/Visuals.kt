@@ -54,14 +54,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** Emoji on a soft cookie-shaped badge (one of Material 3 Expressive's 35 shapes). */
-@Composable
-fun EmojiBadge(emoji: String, tint: Color, size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(size).clip(MaterialShapes.Cookie9Sided.toShape()).background(tint.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center,
-    ) { Text(emoji, fontSize = (size.value * 0.5f).sp) }
-}
+// EmojiBadge is in the shared module (Palette.kt).
 
 /** Ring, dots or bars (style 0, 1, 2; 3 draws nothing) filling as [progress] goes 0..1, springing to each new value. */
 @Composable

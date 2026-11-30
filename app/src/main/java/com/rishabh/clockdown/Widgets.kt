@@ -535,8 +535,8 @@ object Widgets {
             val due = a.dueMs
             val sub = when {
                 due == null -> "No due date"
-                due < now -> "⚠ Overdue · was due " + LmsText.dueShort(due, zone)
-                else -> "Due " + LmsText.dueShort(due, zone)
+                due < now -> "⚠ Overdue · was due " + LmsText.dueShort(due)
+                else -> "Due " + LmsText.dueShort(due)
             }
             DueRow(a.cmid, a.name, listOfNotNull(sub, course).joinToString(" · "), lmsColor(a.courseId), a.dueMs)
         }

@@ -53,14 +53,7 @@ object LmsSession {
     fun clear(ctx: Context) { sp(ctx)?.edit()?.clear()?.apply() }
 }
 
-enum class LmsResult(val message: String) {
-    OK("LMS updated"),
-    NO_SESSION("Not signed in to Amizone"),
-    EXPIRED("Amizone sign-in needed"),
-    NO_LMS("No LMS found for this Amizone account"),
-    FAILED("Couldn't reach the LMS"),
-    UNREADABLE("LMS couldn't be read right now"),
-}
+// LmsResult is in the shared module (LmsActions.kt).
 
 /** Ends a sync or an action early with an outcome. [kind] is a short label for the failure, never content. */
 class LmsStop(val result: LmsResult, val kind: String) : Exception(kind)

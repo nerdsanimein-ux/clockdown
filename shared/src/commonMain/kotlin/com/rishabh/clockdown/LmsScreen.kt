@@ -2,13 +2,6 @@
 
 package com.rishabh.clockdown
 
-import kotlinx.datetime.toKotlinTimeZone
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.webkit.MimeTypeMap
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,31 +46,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 private fun courseColor(id: Int) = lmsColor(id)
 
 /**
  * The LMS tab: what is due, the courses, a course's files and links, and an assignment. Read-only: it shows what Moodle says
- * and never changes anything on Moodle (uploading happens on Moodle's own page, see [LmsWebActivity]).
+ * and never changes anything on Moodle (uploading happens on Moodle's own page, opened through [LmsActions.open]).
  * Routes are small strings: "due", "courses", "c:<course id>", "a:<assignment id>", stacked with commas for Back.
  */
+/** The phone's side of the LMS screens; [LmsTab] provides it. */
+val LocalLmsActions = staticCompositionLocalOf<LmsActions> { error("LmsTab provides LmsActions") }
+
 @Composable
 fun LmsTab(
+    snap: LmsSnapshot?, connected: Boolean, expired: Boolean, failure: String?, refreshing: Boolean,
+    onRefresh: () -> Unit, onReconnect: () -> Unit, onChanged: () -> Unit, openCmid: Int?, actions: LmsActions,
+) = CompositionLocalProvider(LocalLmsActions provides actions) { LmsRoutes(snap, connected, expired, failure, refreshing, onRefresh, onReconnect, onChanged, openCmid) }
+
+@Composable
+private fun LmsRoutes(
     snap: LmsSnapshot?, connected: Boolean, expired: Boolean, failure: String?, refreshing: Boolean,
     onRefresh: () -> Unit, onReconnect: () -> Unit, onChanged: () -> Unit, openCmid: Int?,
 ) {
@@ -85,13 +84,13 @@ fun LmsTab(
     val top = stack.last()
     fun push(r: String) { route = "$route,$r" }
     fun pop() { route = stack.dropLast(1).joinToString(",").ifEmpty { "due" } }
-    BackHandler(enabled = stack.size > 1) { pop() }
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(30_000); value = System.currentTimeMillis() } }
+    PlatformBack(enabled = stack.size > 1) { pop() }
+    val now by produceState(nowMillis()) { while (true) { delay(30_000); value = nowMillis() } }
 
     // A quiz or other activity has no screen of its own here: Moodle's page is where it is done (from a reminder, the widget or a row).
     val nonAssign = snap?.assign(top.removePrefix("a:").toIntOrNull() ?: -1)?.takeIf { top.startsWith("a:") && !it.isAssign }
-    val ctx = LocalContext.current
-    LaunchedEffect(nonAssign?.cmid) { if (nonAssign != null) { LmsWebActivity.open(ctx, nonAssign.path); pop() } }
+    val act = LocalLmsActions.current
+    LaunchedEffect(nonAssign?.cmid) { if (nonAssign != null) { act.open(nonAssign.path); pop() } }
 
     when {
         nonAssign != null -> Unit
@@ -112,7 +111,7 @@ private fun LmsHome(
     snap: LmsSnapshot?, connected: Boolean, expired: Boolean, failure: String?, refreshing: Boolean, now: Long, tab: String,
     onTab: (String) -> Unit, onRefresh: () -> Unit, onReconnect: () -> Unit, onAssign: (Int) -> Unit, onCourse: (Int) -> Unit,
 ) {
-    val ctx = LocalContext.current
+    val act = LocalLmsActions.current
     var submittedOpen by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -120,7 +119,7 @@ private fun LmsHome(
         topBar = {
             TopAppBar(
                 title = { Text("LMS", style = MaterialTheme.typography.headlineMedium) },
-                actions = { if (connected && snap != null) TextButton(onClick = { LmsWebActivity.openInBrowser(ctx, "my/courses.php") }) { Text("Open in browser") } },
+                actions = { if (connected && snap != null) TextButton(onClick = { act.openInBrowser("my/courses.php") }) { Text("Open in browser") } },
             )
         },
     ) { padding ->
@@ -140,7 +139,7 @@ private fun LmsHome(
                         FilterChip(tab == "updates", { onTab("updates") }, label = { Text(if (unread > 0) "Updates · $unread" else "Updates") })
                         Spacer(Modifier.weight(1f))
                         Text(
-                            if (snap.updatedAt == 0L) "Not read yet" else "Updated ${LmsSync.updatedText(snap.updatedAt)}",
+                            if (snap.updatedAt == 0L) "Not read yet" else "Updated ${updatedText(snap.updatedAt)}",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -153,7 +152,7 @@ private fun LmsHome(
 
 /** The notices at the top, in plain words. The data below them always stays: the last that was read cleanly. */
 private fun LazyListScope.problem(connected: Boolean, expired: Boolean, failure: String?, snap: LmsSnapshot?, onReconnect: () -> Unit) {
-    val last = snap?.updatedAt?.takeIf { it > 0 }?.let { LmsSync.updatedText(it) }
+    val last = snap?.updatedAt?.takeIf { it > 0 }?.let { updatedText(it) }
     when {
         !connected -> item { Notice("Sign in to Amizone", "Your LMS comes through your Amizone sign-in. There is no separate LMS password.", "Sign in to Amizone", onReconnect) }
         expired && (failure == "signin" || snap == null) -> item { Notice("Amizone sign-in needed", "Showing your last LMS data${last?.let { ", read $it" } ?: ""}. Tap to reconnect Amizone.", "Reconnect Amizone", onReconnect) }
@@ -190,7 +189,7 @@ private fun Empty(connected: Boolean, refreshing: Boolean, failure: String?) {
 // ---------------------------------------------------------------- Due soon
 
 private fun LazyListScope.dueSoon(snap: LmsSnapshot, now: Long, submittedOpen: Boolean, toggleSubmitted: () -> Unit, onAssign: (Int) -> Unit) {
-    val groups = LmsDue.grouped(snap.assigns, now, zone.toKotlinTimeZone())
+    val groups = LmsDue.grouped(snap.assigns, now, here)
     val submitted = LmsDue.submitted(snap.assigns)
     if (groups.isEmpty()) item {
         Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -246,7 +245,7 @@ private fun AssignRow(a: LmsAssign, course: LmsCourse?, now: Long, onClick: () -
                     if (a.pending) LmsText.countdown(left) else "Done", style = MaterialTheme.typography.titleMedium,
                     color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
-                Text(LmsText.dueShort(a.dueMs!!, zone), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(LmsText.dueShort(a.dueMs!!), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -281,11 +280,11 @@ private fun LazyListScope.updates(snap: LmsSnapshot, now: Long) {
 
 @Composable
 private fun UpdateRow(u: LmsUpdate, snap: LmsSnapshot, now: Long) {
-    val ctx = LocalContext.current
+    val act = LocalLmsActions.current
     val path = u.url?.takeIf { it.startsWith(snap.base + "/") }?.removePrefix(snap.base + "/")
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = path != null) { LmsWebActivity.open(ctx, path!!) },
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = path != null) { act.open(path!!) },
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(LmsText.updateEmoji(u.kind), style = MaterialTheme.typography.titleLarge)
@@ -337,24 +336,24 @@ private fun emojiForCourse(c: LmsCourse) = if (c.sections.any { s -> s.items.any
 
 @Composable
 private fun CourseScreen(snap: LmsSnapshot, course: LmsCourse, onBack: () -> Unit, onAssign: (Int) -> Unit) {
-    val ctx = LocalContext.current
+    val act = LocalLmsActions.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(setOf<Int>()) }
-    var noViewer by remember { mutableStateOf<File?>(null) } // a file this phone has no app for (often Word or PowerPoint)
+    var noViewer by remember { mutableStateOf<LmsFile?>(null) } // a file this phone has no app for (often Word or PowerPoint)
 
     /** A course file: downloaded with the LMS session, then opened (or shared). If only Moodle's own page can show it, it opens there. */
     fun file(item: LmsItem, share: Boolean) {
         if (item.cmid in busy) return
         busy = busy + item.cmid
         scope.launch {
-            val f = withContext(Dispatchers.IO) { try { LmsFiles.fetch(ctx, item) } catch (e: Exception) { null } }
+            val f = try { act.fetchFile(item) } catch (e: Exception) { null }
             busy = busy - item.cmid
-            if (f == null) { Toast.makeText(ctx, "Opening it in Moodle", Toast.LENGTH_SHORT).show(); LmsWebActivity.open(ctx, item.path) }
-            else if (share) shareFile(ctx, f) else if (!viewFile(ctx, f)) noViewer = f
+            if (f == null) { act.toast("Opening it in Moodle"); act.open(item.path) }
+            else if (share) act.shareFile(f) else if (!act.viewFile(f)) noViewer = f
         }
     }
 
-    noViewer?.let { NoViewerDialog(it) { noViewer = null } }
+    noViewer?.let { NoViewerDialog(it, act) { noViewer = null } }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -362,7 +361,7 @@ private fun CourseScreen(snap: LmsSnapshot, course: LmsCourse, onBack: () -> Uni
             TopAppBar(
                 title = { Text(titleCase(course.name), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
-                actions = { TextButton(onClick = { LmsWebActivity.openInBrowser(ctx, "course/view.php?id=${course.id}") }) { Text("Open in browser") } },
+                actions = { TextButton(onClick = { act.openInBrowser("course/view.php?id=${course.id}") }) { Text("Open in browser") } },
             )
         },
     ) { padding ->
@@ -382,10 +381,10 @@ private fun CourseScreen(snap: LmsSnapshot, course: LmsCourse, onBack: () -> Uni
                     ItemRow(item, a, item.cmid in busy,
                         onClick = { when (item.type) {
                             "resource" -> file(item, share = false)
-                            "video" -> item.url?.let { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it))) } } // the YouTube app, or the browser
-                            "assign" -> if (a != null) onAssign(item.cmid) else LmsWebActivity.open(ctx, item.path)
-                            "url" -> LmsWebActivity.open(ctx, item.path + "&redirect=1") // straight to the material, not Moodle's "click here" page
-                            else -> LmsWebActivity.open(ctx, item.path)
+                            "video" -> item.url?.let { act.openUrl(it) } // the YouTube app, or the browser
+                            "assign" -> if (a != null) onAssign(item.cmid) else act.open(item.path)
+                            "url" -> act.open(item.path + "&redirect=1") // straight to the material, not Moodle's "click here" page
+                            else -> act.open(item.path)
                         } },
                         onShare = if (item.type == "resource") ({ file(item, share = true) }) else null,
                     )
@@ -398,9 +397,9 @@ private fun CourseScreen(snap: LmsSnapshot, course: LmsCourse, onBack: () -> Uni
 /** Your place in the course and everyone's completion, as Moodle's "Leader Board" button shows it. Read each time the course opens. */
 @Composable
 private fun Leaderboard(courseId: Int) {
-    val ctx = LocalContext.current
+    val act = LocalLmsActions.current
     // (still loading, result): a loading line holds the card's place, so the list doesn't scroll it out of view when it arrives.
-    val board by produceState<Pair<Boolean, LmsBoard?>>(true to null, courseId) { value = false to withContext(Dispatchers.IO) { LmsSync.leaderboard(ctx, courseId) } }
+    val board by produceState<Pair<Boolean, LmsBoard?>>(true to null, courseId) { value = false to act.leaderboard(courseId) }
     var everyone by rememberSaveable(courseId) { mutableStateOf(false) }
     if (board.first) {
         Text("🏆 Loading your rank in this course…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
@@ -460,17 +459,8 @@ private fun ItemRow(item: LmsItem, a: LmsAssign?, busy: Boolean, onClick: () -> 
     }
 }
 
-private fun mimeOf(f: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
-
-/** False when no app on this phone can open the file (the caller then says so properly, instead of a toast that is easy to miss). */
-internal fun viewFile(ctx: Context, f: File): Boolean {
-    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
-    return try { ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); true }
-    catch (e: ActivityNotFoundException) { false }
-}
-
 /** The free app that opens this kind of file, for the "no app can open it" dialog: (its name, its Play Store id), or null. */
-internal fun viewerFor(ext: String): Pair<String, String>? = when (ext.lowercase()) {
+fun viewerFor(ext: String): Pair<String, String>? = when (ext.lowercase()) {
     "doc", "docx", "odt", "rtf" -> "Google Docs" to "com.google.android.apps.docs.editors.docs"
     "ppt", "pptx", "pps", "ppsx", "odp" -> "Google Slides" to "com.google.android.apps.docs.editors.slides"
     "xls", "xlsx", "csv", "ods" -> "Google Sheets" to "com.google.android.apps.docs.editors.sheets"
@@ -479,8 +469,8 @@ internal fun viewerFor(ext: String): Pair<String, String>? = when (ext.lowercase
 }
 
 @Composable
-internal fun NoViewerDialog(f: File, onClose: () -> Unit) {
-    val ctx = LocalContext.current
+fun NoViewerDialog(f: LmsFile, actions: LmsActions, onClose: () -> Unit) {
+    val act = actions
     val app = viewerFor(f.extension)
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
@@ -494,30 +484,24 @@ internal fun NoViewerDialog(f: File, onClose: () -> Unit) {
         confirmButton = {
             if (app != null) TextButton(onClick = {
                 onClose()
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=${app.second}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=${app.second}"))) } }
+                act.openStore(app.second)
             }) { Text("Get ${app.first}") }
-            else TextButton(onClick = { onClose(); shareFile(ctx, f) }) { Text("Share") }
+            else TextButton(onClick = { onClose(); act.shareFile(f) }) { Text("Share") }
         },
         dismissButton = {
             Row {
-                if (app != null) TextButton(onClick = { onClose(); shareFile(ctx, f) }) { Text("Share") }
+                if (app != null) TextButton(onClick = { onClose(); act.shareFile(f) }) { Text("Share") }
                 TextButton(onClick = onClose) { Text("Close") }
             }
         },
     )
 }
 
-internal fun shareFile(ctx: Context, f: File) {
-    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
-    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mimeOf(f)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share ${f.name}"))
-}
-
 // ---------------------------------------------------------------- An assignment
 
 @Composable
 private fun AssignmentScreen(snap: LmsSnapshot, a: LmsAssign, now: Long, onBack: () -> Unit, onChanged: () -> Unit) {
-    val ctx = LocalContext.current
+    val act = LocalLmsActions.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<LmsResult?>(null) }
@@ -527,12 +511,12 @@ private fun AssignmentScreen(snap: LmsSnapshot, a: LmsAssign, now: Long, onBack:
         if (checking) return
         checking = true
         scope.launch {
-            result = withContext(Dispatchers.IO) { LmsSync.refreshAssign(ctx, a.cmid) }
+            result = act.refreshAssign(a.cmid)
             checking = false
             onChanged()
         }
     }
-    LaunchedEffect(a.cmid) { if (System.currentTimeMillis() - a.fetchedAt > 60_000) refresh() }
+    LaunchedEffect(a.cmid) { if (nowMillis() - a.fetchedAt > 60_000) refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (recheck) { recheck = false; refresh() } }
 
     val course = snap.courseOf(a)
@@ -544,7 +528,7 @@ private fun AssignmentScreen(snap: LmsSnapshot, a: LmsAssign, now: Long, onBack:
             TopAppBar(
                 title = { Text("Assignment", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
-                actions = { TextButton(onClick = { LmsWebActivity.openInBrowser(ctx, a.path) }) { Text("Open in browser") } },
+                actions = { TextButton(onClick = { act.openInBrowser(a.path) }) { Text("Open in browser") } },
             )
         },
     ) { padding ->
@@ -583,9 +567,9 @@ private fun AssignmentScreen(snap: LmsSnapshot, a: LmsAssign, now: Long, onBack:
                     Text(
                         when {
                             checking -> "Checking with Moodle…"
-                            result != null && result != LmsResult.OK -> "Couldn't check just now. This is what Moodle said ${if (a.fetchedAt == 0L) "earlier" else "at " + LmsSync.updatedText(a.fetchedAt)}."
+                            result != null && result != LmsResult.OK -> "Couldn't check just now. This is what Moodle said ${if (a.fetchedAt == 0L) "earlier" else "at " + updatedText(a.fetchedAt)}."
                             a.fetchedAt == 0L -> "Not read yet."
-                            else -> "As Moodle said at ${LmsSync.updatedText(a.fetchedAt)}."
+                            else -> "As Moodle said at ${updatedText(a.fetchedAt)}."
                         },
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -606,7 +590,7 @@ private fun AssignmentScreen(snap: LmsSnapshot, a: LmsAssign, now: Long, onBack:
                 }
             }
 
-            Button(onClick = { recheck = true; LmsWebActivity.open(ctx, a.uploadPath) }, Modifier.fillMaxWidth()) { Text("Upload your work") }
+            Button(onClick = { recheck = true; act.open(a.uploadPath) }, Modifier.fillMaxWidth()) { Text("Upload your work") }
             Text(
                 "This opens Moodle's own upload page. Nothing is handed in until you press Moodle's Save or Submit button there.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -12,7 +12,6 @@ val WIDGET_BGS = intArrayOf(
     R.drawable.widget_bg_0, R.drawable.widget_bg_1, R.drawable.widget_bg_2, R.drawable.widget_bg_3,
     R.drawable.widget_bg_4, R.drawable.widget_bg_5, R.drawable.widget_bg_6, R.drawable.widget_bg_7,
 )
-val PALETTE_SIZE get() = CARD_COLORS.size
 
 private const val HOUR = 3_600_000L
 private const val DAYS = 24 * HOUR
@@ -83,8 +82,6 @@ fun Event.title() = if (source == AMIZONE) titleCase(name) else name
 
 fun cardColor(ctx: Context, index: Int) = ctx.getColor(CARD_COLORS[index])
 
-@Composable
-fun paletteColor(index: Int) = colorResource(CARD_COLORS[index])
 
 private const val DARK_TEXT = 0xFF1B2B34.toInt()
 

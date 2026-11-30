@@ -1,9 +1,9 @@
 package com.rishabh.clockdown
 
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 /** The words the LMS screens use for time. Pure, so they can be tested. */
 object LmsText {
@@ -35,8 +35,9 @@ object LmsText {
     }
 
     /** "Wed 14 Oct, 2:00 pm" */
-    fun dueShort(ms: Long, zone: ZoneId): String =
-        Instant.ofEpochMilli(ms).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", Locale.getDefault())).replace("AM", "am").replace("PM", "pm")
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    fun dueShort(ms: Long, zone: TimeZone = here): String =
+        Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).let { "${shortDay(it.date)}, ${clock(it)}" }
 
     /** The emoji for a kind of course item. */
     fun updateEmoji(kind: String) = when (kind) {

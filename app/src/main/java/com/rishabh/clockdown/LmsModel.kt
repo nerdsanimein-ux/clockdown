@@ -6,9 +6,6 @@ import org.json.JSONObject
 
 // The LMS types and the Due soon logic are in the shared module (LmsCore.kt); saving them stays here.
 
-/** One accent colour per course, the same on every screen and the widget. */
-fun lmsColor(courseId: Int) = Math.floorMod(courseId, PALETTE_SIZE)
-
 /** Saving and loading the snapshot. One JSON string; any problem reading it just means "nothing saved". */
 object LmsStore {
     private fun p(ctx: Context) = ctx.getSharedPreferences("lms_data", Context.MODE_PRIVATE)
