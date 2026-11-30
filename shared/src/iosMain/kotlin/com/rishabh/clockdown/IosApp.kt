@@ -1,23 +1,19 @@
 package com.rishabh.clockdown
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -27,42 +23,51 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rishabh.clockdown.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 import platform.Foundation.NSDate
 import platform.WebKit.WKWebsiteDataStore
 
 /**
- * The iPhone app with real data: timers saved on the phone, and the timetable, holidays and attendance from Amizone once
- * signed in. The LMS tab comes next. Shares every screen with Android; only this wiring is the iPhone's own.
+ * The iPhone app with real data: timers saved on the phone, and the timetable, holidays, attendance and LMS from Amizone
+ * once signed in. Every screen is shared with Android; only this wiring is the iPhone's own.
  */
 @Composable
-fun IosApp(startTab: Int = 0, openSignIn: Boolean = false) {
+fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean = false) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 3)) }
     var events by remember { mutableStateOf(IosStore.events()) }
     var attendance by remember { mutableStateOf(IosStore.attendance()) }
     var holidays by remember { mutableStateOf(IosStore.holidays()) }
+    var lms by remember { mutableStateOf(IosLms.load()) }
     var cookies by remember { mutableStateOf(IosStore.cookies) }
     var expired by remember { mutableStateOf(IosStore.expired) }
     var lastSync by remember { mutableStateOf(IosStore.lastSync) }
     var failed by remember { mutableStateOf(false) }
     var attFailure by remember { mutableStateOf<String?>(null) }
+    var lmsFailure by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
+    var lmsSyncing by remember { mutableStateOf(false) }
     var target by remember { mutableIntStateOf(IosStore.attTarget) }
     var signIn by remember { mutableStateOf(openSignIn) }
-    var settings by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(openSettings) }
     var editing by remember { mutableStateOf<Event?>(null) }
+    var lmsPage by remember { mutableStateOf<String?>(null) }
+    val ua = { IosStore.userAgent ?: IosAmizone.FALLBACK_UA }
 
     fun reload() {
-        events = IosStore.events(); attendance = IosStore.attendance(); holidays = IosStore.holidays()
-        cookies = IosStore.cookies; expired = IosStore.expired; lastSync = IosStore.lastSync
+        events = IosStore.events(); attendance = IosStore.attendance(); holidays = IosStore.holidays(); lms = IosLms.load()
+        cookies = IosStore.cookies; expired = IosStore.expired; lastSync = IosStore.lastSync; target = IosStore.attTarget
         IosReminders.reschedule(events)
+    }
+
+    fun lmsWord(r: LmsResult) = when (r) { LmsResult.OK -> null; LmsResult.NO_LMS -> "nolms"; LmsResult.EXPIRED, LmsResult.NO_SESSION -> "signin"; LmsResult.UNREADABLE -> "format"; LmsResult.FAILED -> "network" }
+
+    fun syncLms() {
+        if (cookies == null || lmsSyncing) return
+        lmsSyncing = true
+        scope.launch { lmsFailure = lmsWord(IosLms.sync(ua())); reload(); lmsSyncing = false }
     }
 
     fun sync() {
@@ -70,26 +75,30 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false) {
         if (syncing) return
         syncing = true
         scope.launch {
-            val ua = IosStore.userAgent ?: IosAmizone.FALLBACK_UA
-            val (result, renewed) = IosAmizone.syncTimetable(jar, ua)
+            val (result, renewed) = IosAmizone.syncTimetable(jar, ua())
             IosStore.cookies = renewed
             when (result) {
                 IosSyncResult.OK -> {
                     IosStore.expired = false; IosStore.lastSync = nowMillis(); failed = false
-                    attFailure = when (IosAmizone.syncAttendance(renewed, ua)) { IosSyncResult.OK -> null; IosSyncResult.SIGNED_OUT -> null; else -> "network" }
+                    attFailure = when (IosAmizone.syncAttendance(renewed, ua())) { IosSyncResult.OK -> null; else -> "network" }
                 }
-                IosSyncResult.SIGNED_OUT -> IosStore.expired = true
+                IosSyncResult.SIGNED_OUT -> {
+                    IosStore.expired = true
+                    if (IosStore.loginId != null) signIn = true // a saved login: straight back to a one-tap sign-in
+                }
                 else -> failed = true
             }
             reload()
             syncing = false
+            if (result == IosSyncResult.OK) syncLms()
         }
     }
 
-    LaunchedEffect(Unit) { IosReminders.askPermission(); reload(); sync() }
+    LaunchedEffect(Unit) { ThemeMode.show(IosStore.theme); IosReminders.askPermission(); reload(); sync() }
 
     val connected = cookies != null
     val attSettings = AttSettings(target, 85, 75)
+    val actions = remember { IosLmsActions(ua, openWeb = { lmsPage = it }, onChanged = { lms = IosLms.load() }) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box {
             Column(Modifier.fillMaxSize()) {
@@ -101,7 +110,10 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false) {
                                 onRefresh = ::sync, onReconnect = { signIn = true }, settings = attSettings,
                                 onTarget = { target = it; IosStore.attTarget = it },
                             )
-                            2 -> ComingSoon("📚", "LMS on iPhone is next", "Your courses, files and assignments come in the next build.")
+                            2 -> LmsTab(
+                                lms, connected, expired, lmsFailure, refreshing = lmsSyncing || syncing,
+                                onRefresh = ::syncLms, onReconnect = { signIn = true }, onChanged = { lms = IosLms.load() }, openCmid = null, actions = actions,
+                            )
                             3 -> CommunityTab()
                             else -> HomeScreen(
                                 events = events, now = nowMillis(), connected = connected, syncing = syncing, updateReady = false,
@@ -111,7 +123,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false) {
                                 holidays = holidays, onHolidays = {},
                                 onSync = ::sync, onSettings = { settings = true }, onAddWidget = null,
                                 onNew = { editing = Event(name = "", startMillis = nowMillis() + 2 * 3_600_000L) },
-                                onEdit = { editing = it }, onTheme = { ThemeMode.show(it) },
+                                onEdit = { editing = it }, onTheme = { ThemeMode.show(it); IosStore.theme = it },
                             )
                         }
                     }
@@ -138,43 +150,28 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false) {
                 )
             }
 
+            if (settings) IosSettings(
+                signedIn = connected, lastSync = lastSync,
+                onSignIn = { settings = false; signIn = true },
+                onSignOut = {
+                    IosStore.signOut(); IosLms.clear()
+                    // Forget the web view's Amizone sign-in too, so the next sign-in starts fresh.
+                    WKWebsiteDataStore.defaultDataStore().removeDataOfTypes(WKWebsiteDataStore.allWebsiteDataTypes(), NSDate(timeIntervalSinceReferenceDate = -1e9)) {}
+                    reload()
+                },
+                onChanged = ::reload,
+                onBack = { settings = false; reload() },
+            )
+
+            lmsPage?.let { url -> IosLmsWeb(url) { lmsPage = null; syncLms() } }
+
             if (signIn) IosSignIn(
-                onSignedIn = { jar, ua ->
-                    IosStore.cookies = jar; IosStore.userAgent = ua; IosStore.expired = false
+                onSignedIn = { jar, agent ->
+                    IosStore.cookies = jar; IosStore.userAgent = agent; IosStore.expired = false
                     signIn = false; reload(); sync()
                 },
                 onClose = { signIn = false },
             )
-
-            if (settings) AlertDialog(
-                onDismissRequest = { settings = false },
-                title = { Text("Clockdown for iPhone") },
-                text = {
-                    Text(
-                        if (connected) "Signed in to Amizone." + (if (lastSync > 0) " Timetable read ${updatedText(lastSync)}." else "")
-                        else "Not signed in to Amizone. Your timers still work.",
-                    )
-                },
-                confirmButton = {
-                    if (connected) TextButton(onClick = {
-                        IosStore.signOut()
-                        // Forget the web view's Amizone sign-in too, so the next sign-in starts fresh.
-                        WKWebsiteDataStore.defaultDataStore().removeDataOfTypes(WKWebsiteDataStore.allWebsiteDataTypes(), NSDate(timeIntervalSinceReferenceDate = -1e9)) {}
-                        settings = false; reload()
-                    }) { Text("Sign out of Amizone") }
-                    else TextButton(onClick = { settings = false; signIn = true }) { Text("Sign in to Amizone") }
-                },
-                dismissButton = { TextButton(onClick = { settings = false }) { Text("Close") } },
-            )
         }
-    }
-}
-
-@Composable
-private fun ComingSoon(emoji: String, title: String, body: String) {
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(emoji, fontSize = 56.sp)
-        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
     }
 }

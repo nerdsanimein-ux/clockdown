@@ -20,7 +20,7 @@ import platform.Foundation.NSUserDefaults
  * What the iPhone app keeps between launches, in the app's own NSUserDefaults (as JSON). Timers, the timetable, attendance,
  * holidays and the Amizone session. Any problem reading one of them just means "nothing saved" for it.
  *
- * ponytail: the session cookie sits in NSUserDefaults for this first test build; move it to the Keychain before TestFlight.
+ * The sessions and the saved login are in the Keychain (IosKeychain), not here.
  */
 object IosStore {
     private val d get() = NSUserDefaults.standardUserDefaults
@@ -28,27 +28,61 @@ object IosStore {
     private fun str(key: String) = d.stringForKey(key)
     private fun put(key: String, value: String?) { if (value == null) d.removeObjectForKey(key) else d.setObject(value, key) }
 
-    // ---- the Amizone session
+    // ---- secrets: in the Keychain
     var cookies: String?
-        get() = str("cookies")
-        set(v) = put("cookies", v)
+        get() = IosKeychain.get("cookies")
+        set(v) = IosKeychain.set("cookies", v)
     var userAgent: String?
         get() = str("ua")
         set(v) = put("ua", v)
+    /** The LMS (Moodle) session: its address, cookie and semester label. */
+    var lmsBase: String?
+        get() = str("lmsBase")
+        set(v) = put("lmsBase", v)
+    var lmsCookie: String?
+        get() = IosKeychain.get("lmsCookie")
+        set(v) = IosKeychain.set("lmsCookie", v)
+    var lmsLabel: String?
+        get() = str("lmsLabel")
+        set(v) = put("lmsLabel", v)
+    /** The saved Amizone login, for signing in again by itself. Only ever what the student typed on Amizone's page. */
+    var loginId: String?
+        get() = IosKeychain.get("loginId")
+        set(v) = IosKeychain.set("loginId", v)
+    var loginPassword: String?
+        get() = IosKeychain.get("loginPw")
+        set(v) = IosKeychain.set("loginPw", v)
+
     var expired: Boolean
         get() = d.boolForKey("expired")
         set(v) = d.setBool(v, "expired")
     var lastSync: Long
         get() = d.doubleForKey("lastSync").toLong()
         set(v) = d.setDouble(v.toDouble(), "lastSync")
+
+    // ---- settings
     var attTarget: Int
         get() = d.integerForKey("attTarget").toInt().takeIf { it > 0 } ?: 75
         set(v) = d.setInteger(v.toLong(), "attTarget")
+    /** Minutes before a class its reminder comes; 0 = no class reminders. */
+    var classMinutes: Int
+        get() = if (d.objectForKey("classMinutes") == null) 10 else d.integerForKey("classMinutes").toInt()
+        set(v) = d.setInteger(v.toLong(), "classMinutes")
+    /** Ring as a real alarm (AlarmKit, iOS 26) instead of a notification. */
+    var loudAlarms: Boolean
+        get() = d.objectForKey("loudAlarms") == null || d.boolForKey("loudAlarms")
+        set(v) = d.setBool(v, "loudAlarms")
+    var theme: String
+        get() = str("theme") ?: "system"
+        set(v) = put("theme", v)
 
     fun signOut() {
-        listOf("cookies", "ua", "expired", "lastSync", "attendance", "holidays").forEach { d.removeObjectForKey(it) }
+        listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel").forEach { d.removeObjectForKey(it) }
+        cookies = null; lmsCookie = null
         saveEvents(events().filter { it.source == MANUAL })
     }
+
+    fun forgetLogin() { loginId = null; loginPassword = null }
 
     // ---- events (timers and classes)
     fun events(): List<Event> = try {
