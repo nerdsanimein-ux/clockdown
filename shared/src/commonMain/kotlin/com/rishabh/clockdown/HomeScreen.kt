@@ -154,7 +154,7 @@ fun HomeScreen(
     events: List<Event>, now: Long, connected: Boolean, syncing: Boolean, updateReady: Boolean,
     expired: Boolean, unconfirmedSince: Long?, onSignIn: () -> Unit,
     attendance: AttSnapshot?, attFailure: String?, attSettings: AttSettings, onAttendance: () -> Unit, holidays: List<Holiday>, onHolidays: () -> Unit,
-    onSync: () -> Unit, onSettings: () -> Unit, onAddWidget: () -> Unit, onNew: () -> Unit, onEdit: (Event) -> Unit, onTheme: (String) -> Unit,
+    onSync: () -> Unit, onSettings: () -> Unit, onAddWidget: (() -> Unit)?, onNew: () -> Unit, onEdit: (Event) -> Unit, onTheme: (String) -> Unit,
     movedToPlay: (@Composable () -> Unit)? = null, battery: (@Composable () -> Unit)? = null, classExtra: @Composable (Event) -> Unit = {},
 ) = CompositionLocalProvider(LocalClassExtra provides classExtra) {
     val upcoming = events.filter { it.startMillis > now }
@@ -206,7 +206,7 @@ fun HomeScreen(
         ) {
             val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             item(key = "header", span = full) { Header(connected, syncing, updateReady, onSync, onSettings, onTheme) }
-            item(key = "add-widget", span = full) {
+            if (onAddWidget != null) item(key = "add-widget", span = full) {
                 AssistChip(onClick = onAddWidget, label = { Text("Add widget to home screen") }, leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) })
             }
 
