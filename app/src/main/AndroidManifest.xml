@@ -50,10 +50,13 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
-        <!-- Started by the launcher when a widget is placed or reconfigured, hence exported. -->
+        <!-- Started by the launcher when a widget is placed or reconfigured, hence exported. Its own task (empty
+             affinity): tapped from an empty widget, it would otherwise open on top of the app and, once a timer is
+             picked, leave you in the app instead of back on the home screen. -->
         <activity
             android:name=".WidgetConfigActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:label="Choose what to show">
             <intent-filter>

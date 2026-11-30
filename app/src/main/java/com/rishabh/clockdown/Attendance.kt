@@ -290,9 +290,13 @@ object AttendanceSync {
      * Blocking; off the main thread. Gentle by design: ONE request for the course list, then a course's history only when
      * its counts changed since last time. All or nothing: if any step fails, what was last saved stays exactly as it was.
      * [minGapMs] > 0 skips the run if one was tried that recently (background wakeups); user actions pass 0.
+     * Locks AmizoneSync before itself, the same order as LmsSync: it calls AmizoneSync.refreshTodayMarks, and taking the
+     * two locks in opposite orders deadlocked the background syncs (Sentry ANDROID-A).
      */
-    @Synchronized
-    fun run(ctx: Context, minGapMs: Long = 0, force: Boolean = false): AttResult {
+    fun run(ctx: Context, minGapMs: Long = 0, force: Boolean = false): AttResult =
+        synchronized(AmizoneSync) { synchronized(this) { runLocked(ctx, minGapMs, force) } }
+
+    private fun runLocked(ctx: Context, minGapMs: Long, force: Boolean): AttResult {
         val p = ctx.prefs
         val now = System.currentTimeMillis()
         val cookies = Session.cookies(ctx) ?: return AttResult.NO_SESSION

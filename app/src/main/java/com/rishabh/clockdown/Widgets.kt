@@ -284,10 +284,12 @@ object Widgets {
             }
             else -> e = upcoming.firstOrNull()
         }
+        if (e == null && sub.isEmpty()) sub = "Tap to pick another"
         // A live timer opens straight into its own editor (that's where its style lives now); a class has no editor
-        // of its own, so it falls back to just opening the app, same as before.
+        // of its own, so it falls back to just opening the app, same as before. An empty widget ("No upcoming timers",
+        // "Finished") opens the chooser, so a new timer or class can be picked without removing the widget.
         val click = when {
-            pick -> configure(ctx, id)
+            (pick || e == null) && id != PREVIEW_ID -> configure(ctx, id)
             e != null && e.source == MANUAL -> editEvent(ctx, e.id)
             else -> Scheduler.openApp(ctx)
         }
