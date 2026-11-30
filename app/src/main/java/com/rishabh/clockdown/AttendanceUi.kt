@@ -3,6 +3,7 @@
 package com.rishabh.clockdown
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -397,7 +398,7 @@ private fun RecoveryPlan(plan: AttendancePlan.Recovery, target: Int, today: Loca
                     }
                 }
                 if (plan.reachedOn != null) {
-                    Text("Attend all of them and you reach $target% on ${plan.reachedOn.format(DAY)}.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Attend all of them and you reach $target% on ${plan.reachedOn!!.toJavaLocalDate().format(DAY)}.", style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Text(
                         "Your timetable only has ${plan.classes.size} more class${if (plan.classes.size == 1) "" else "es"} for this subject (it covers about a week), " +
@@ -417,7 +418,7 @@ private fun LeavePlanner(snap: AttSnapshot, events: List<Event>, now: Long, toda
     var picked by rememberSaveable { mutableStateOf("") } // epoch days, comma separated (saveable on rotation)
     val days = picked.split(",").mapNotNull { it.toLongOrNull() }.map { LocalDate.ofEpochDay(it) }.toSet()
     val target = ctx.attTarget
-    val result = if (days.isEmpty()) emptyList() else AttendancePlan.leave(snap, events, days, now, today, target, ctx.attGreen, ctx.attYellow)
+    val result = if (days.isEmpty()) emptyList() else AttendancePlan.leave(snap, events, days.map { it.toKotlinLocalDate() }.toSet(), now, today.toKotlinLocalDate(), target, ctx.attGreen, ctx.attYellow)
     val horizon = today.plusDays(TIMETABLE_DAYS.toLong())
     Scaffold(
         modifier = Modifier.fillMaxSize(),

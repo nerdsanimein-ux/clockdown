@@ -6,7 +6,7 @@ plugins {
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "com.rishabh.clockdown.shared"
         compileSdk = 37
         minSdk = 26
@@ -18,6 +18,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.kotlinx.datetime)
+            implementation(libs.kotlinx.serialization.json) // reading Amizone's JSON (no compiler plugin needed)
+            api(libs.androidx.room.common) // Room's annotations on Event; the Android database itself is in the app
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

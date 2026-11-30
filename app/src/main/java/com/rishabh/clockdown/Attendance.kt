@@ -26,29 +26,7 @@ import kotlinx.datetime.toJavaLocalDate
 // Attendance data lives only on this phone: in the app's private preferences (excluded from backups), never in a log,
 // a crash report or any other network call. The only thing that ever leaves is a failure TYPE (see AttendanceSync).
 
-/**
- * null = nothing to say (course not in the list, or not tracked). Today's class with no row yet is [ClassMark.NOT_MARKED].
- * Amizone's per-class timetable mark ([Event.amizoneMark]) wins: a history row covers back-to-back periods together
- * (present 1, absent 1 for a double period), so on its own it can't say WHICH period was missed.
- */
-fun AttSnapshot.markFor(e: Event): ClassMark? {
-    val c = course(e.courseCode)?.takeIf { it.tracked } ?: return null
-    val at = java.time.Instant.ofEpochMilli(e.startMillis).atZone(AMIZONE_ZONE)
-    val hhmm = at.toLocalTime().format(HHMM)
-    val r = c.records.firstOrNull { it.date.toJavaLocalDate() == at.toLocalDate() && it.slots.any { s -> s.startsWith(hhmm) } }
-    when (e.amizoneMark) {
-        "A" -> return ClassMark.ABSENT
-        "P" -> return if (r?.od == true) ClassMark.OD else ClassMark.PRESENT
-    }
-    if (r == null) return ClassMark.NOT_MARKED
-    // A grouped row with both present and absent periods, and no per-class mark yet: don't guess.
-    if (r.present > 0 && r.absent > 0 && r.slots.size > 1) return ClassMark.NOT_MARKED
-    return when (r.mark) { Mark.PRESENT -> ClassMark.PRESENT; Mark.OD -> ClassMark.OD; Mark.ABSENT -> ClassMark.ABSENT; null -> ClassMark.NOT_MARKED }
-}
-
-
 val AMIZONE_ZONE: java.time.ZoneId = java.time.ZoneId.of("Asia/Kolkata")
-private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
 
 /** The minimum to stay above (75 by default; 80 and 85 are one tap away). Every "classes needed" and "can miss" number uses it. */

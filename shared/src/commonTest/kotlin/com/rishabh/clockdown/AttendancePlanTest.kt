@@ -1,22 +1,31 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.rishabh.clockdown
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import java.time.LocalDate
-import java.time.ZoneId
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
+/** The attendance planner. Runs on the JVM and on the iPhone simulator. */
 class AttendancePlanTest {
-    private val ist = ZoneId.of("Asia/Kolkata")
-    private val today = LocalDate.of(2026, 10, 6) // a Tuesday
-    private val now = today.atTime(12, 0).atZone(ist).toInstant().toEpochMilli()
+    private val ist = AMIZONE_TZ
+    private val today = LocalDate(2026, 10, 6) // a Tuesday
+    private val now = today.atTime(12, 0).toInstant(ist).toEpochMilliseconds()
+    private fun LocalDate.plusDays(n: Long) = plus(n.toInt(), DateTimeUnit.DAY)
+    private fun local(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(ist)
 
     private fun cls(code: String, day: LocalDate, hh: Int, mm: Int = 0, mins: Int = 54): Event {
-        val start = day.atTime(hh, mm).atZone(ist).toInstant().toEpochMilli()
-        return Event(id = (day.toEpochDay() * 100 + hh).toInt(), name = code, startMillis = start, endMillis = start + mins * 60_000L, source = AMIZONE, courseCode = code)
+        val start = day.atTime(hh, mm).toInstant(ist).toEpochMilliseconds()
+        return Event(id = (day.toEpochDays().toLong() * 100 + hh).toInt(), name = code, startMillis = start, endMillis = start + mins * 60_000L, source = AMIZONE, courseCode = code)
     }
 
     private fun course(code: String, a: Int, t: Int, records: List<ClassRecord> = emptyList()) = CourseAtt(code, code, "1", "2", true, a, t, records)
@@ -41,13 +50,13 @@ class AttendancePlanTest {
     }
 
     @Test fun attendableSkipsOverAndAlreadyMarkedClasses() {
-        val marked = ClassRecord(today.toKotlinLocalDate(), listOf("09:00-09:54"), 1, 0, false)
+        val marked = ClassRecord(today, listOf("09:00-09:54"), 1, 0, false)
         val c = course("AB", 5, 7, listOf(marked))
         val s = snap(c)
         val events = listOf(cls("AB", today, 9), cls("AB", today, 10), cls("AB", today, 14), cls("AB", today.plusDays(1), 9), cls("ZZ", today, 15))
         val got = AttendancePlan.attendable(s, c, events, now)
         // 9:00 is marked, 10:00 is over (it's noon) and still unmarked: it may be marked later, so it is NOT counted as upcoming either way.
-        assertEquals(listOf(today.atTime(14, 0), today.plusDays(1).atTime(9, 0)), got.map { java.time.Instant.ofEpochMilli(it.startMillis).atZone(ist).toLocalDateTime() })
+        assertEquals(listOf(today.atTime(14, 0), today.plusDays(1).atTime(9, 0)), got.map { local(it.startMillis) })
     }
 
     @Test fun daysInsideTheTimetableAreExactAndLaterDaysAreEstimated() {
@@ -59,7 +68,7 @@ class AttendancePlanTest {
         val (guess, est2) = AttendancePlan.classesOn(nextWed, events, today)
         assertTrue(est2)
         assertEquals(2, guess.size)
-        assertEquals(nextWed.atTime(9, 0), java.time.Instant.ofEpochMilli(guess[0].startMillis).atZone(ist).toLocalDateTime()) // same weekday and time
+        assertEquals(nextWed.atTime(9, 0), local(guess[0].startMillis)) // same weekday and time
     }
 
     @Test fun leaveFlagsSubjectsThatDropBelowTheTarget() {
@@ -76,7 +85,7 @@ class AttendancePlanTest {
     }
 
     @Test fun leaveTodayOnlyCountsClassesNotMarkedYet() {
-        val done = ClassRecord(today.toKotlinLocalDate(), listOf("09:00-09:54"), 1, 0, false)
+        val done = ClassRecord(today, listOf("09:00-09:54"), 1, 0, false)
         val s = snap(course("AB", 5, 7, listOf(done)))
         val events = listOf(cls("AB", today, 9), cls("AB", today, 14))
         val out = AttendancePlan.leave(s, events, setOf(today), now, today, 75, 85, 75).single()

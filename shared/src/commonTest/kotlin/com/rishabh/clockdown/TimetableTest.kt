@@ -1,12 +1,14 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.rishabh.clockdown
 
-import org.json.JSONArray
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
-import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Instant
 
-class AmizoneParseTest {
+/** Amizone's timetable feed. Runs on the JVM and on the iPhone simulator. */
+class TimetableTest {
     // Two rows shaped like the portal's response, deliberately unsorted. Every name, code and room here is invented.
     private val json = """
     [
@@ -18,11 +20,11 @@ class AmizoneParseTest {
 
     @Test
     fun parsesSortsAndCleansSample() {
-        val e = parseClasses(JSONArray(json))
+        val e = parseClasses(json)
         assertEquals(listOf(9000001L, 9000002L), e.map { it.amizoneId }) // sorted by start
         // 11:21 AM IST == 05:51 UTC
-        assertEquals(Instant.parse("2026-09-24T05:51:00Z").toEpochMilli(), e[0].startMillis)
-        assertEquals(Instant.parse("2026-09-24T10:21:00Z").toEpochMilli(), e[1].startMillis) // 03:51 PM
+        assertEquals(Instant.parse("2026-09-24T05:51:00Z").toEpochMilliseconds(), e[0].startMillis)
+        assertEquals(Instant.parse("2026-09-24T10:21:00Z").toEpochMilliseconds(), e[1].startMillis) // 03:51 PM
         assertEquals("ADVANCED EXAMPLE PRACTICE", e[0].name) // repeated spaces collapsed
         assertNull(e[0].faculty); assertNull(e[0].room)
         assertEquals("Dr Jane Doe", e[1].faculty)
@@ -41,7 +43,7 @@ class AmizoneParseTest {
           {"id":3,"title":"MANAGER’S SAMPLE KIT","start":"2026/11/21 03:15:00 PM","end":"2026/11/21 04:10:00 PM","CourseCode":"EXAA1100","sType":"C",
            "FacultyName":"Dr Cy Loe (300004)","RoomNo":"D-511","AttndColor":"#f00","url":"","allDay":false}
         ]"""
-        val e = parseClasses(JSONArray(g))
+        val e = parseClasses(g)
         assertEquals(listOf("SAMPLE STUDIES - I", "EXAMPLE LAB – I", "MANAGER’S SAMPLE KIT"), e.map { it.name })
         assertEquals(listOf("Dr Jane Doe", "Dr Ann Roe, Dr Bo Poe", "Dr Cy Loe"), e.map { it.faculty })
         assertEquals(listOf("EX142", "EX121", "EXAA1100"), e.map { it.courseCode })
@@ -51,10 +53,10 @@ class AmizoneParseTest {
     @Test
     fun anyNumberOfClassesInADayIsFine() {
         // Nothing assumes a particular timetable shape: none, one, or a packed day all parse.
-        assertEquals(0, parseClasses(JSONArray("[]")).size)
+        assertEquals(0, parseClasses("[]").size)
         val many = (1..12).joinToString(",", "[", "]") {
             """{"id":$it,"title":"C$it - Course $it","start":"2026/09/24 0${it % 9 + 1}:00:00 AM","end":"2026/09/24 0${it % 9 + 1}:50:00 AM","CourseCode":"C$it","FacultyName":null,"RoomNo":null}"""
         }
-        assertEquals(12, parseClasses(JSONArray(many)).size)
+        assertEquals(12, parseClasses(many).size)
     }
 }

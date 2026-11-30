@@ -1,7 +1,15 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.rishabh.clockdown
 
-import java.time.LocalDate
-import java.time.ZoneId
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /** How far ahead the timetable sync looks (today and the next 7 days). Beyond it the plans below can only estimate. */
 const val TIMETABLE_DAYS = 7
@@ -11,7 +19,7 @@ const val TIMETABLE_DAYS = 7
  * so every case (not enough classes left, a double period, a day past the timetable) can be tested.
  */
 object AttendancePlan {
-    private fun Event.day(zone: ZoneId) = java.time.Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
+    private fun Event.day(zone: TimeZone) = Instant.fromEpochMilliseconds(startMillis).toLocalDateTime(zone).date
 
     /** Classes of [course] still to come that can be attended: not over, not already marked. Soonest first. */
     fun attendable(snap: AttSnapshot, course: CourseAtt, events: List<Event>, now: Long): List<Event> =
@@ -24,7 +32,7 @@ object AttendancePlan {
      */
     class Recovery(val needed: Int, val classes: List<Event>, val reachedOn: LocalDate?, val shortBy: Int, /** Where attending every class the timetable still has would leave it. */ val percentAfterAll: String)
 
-    fun recovery(course: CourseAtt, target: Int, classes: List<Event>, zone: ZoneId = AMIZONE_ZONE): Recovery {
+    fun recovery(course: CourseAtt, target: Int, classes: List<Event>, zone: TimeZone = AMIZONE_TZ): Recovery {
         val needed = AttMath.toReach(course.attended, course.total, target)
         val use = classes.take(needed)
         val reached = if (use.size == needed && needed > 0) use.last().day(zone) else null
@@ -36,12 +44,12 @@ object AttendancePlan {
      * estimated from the same weekday inside the timetable (so "next Friday" assumes this Friday's classes); it can be wrong
      * around holidays and changes, which is why the screen says so.
      */
-    fun classesOn(day: LocalDate, events: List<Event>, today: LocalDate, zone: ZoneId = AMIZONE_ZONE): Pair<List<Event>, Boolean> {
-        val last = today.plusDays(TIMETABLE_DAYS.toLong())
+    fun classesOn(day: LocalDate, events: List<Event>, today: LocalDate, zone: TimeZone = AMIZONE_TZ): Pair<List<Event>, Boolean> {
+        val last = today.plus(TIMETABLE_DAYS, DateTimeUnit.DAY)
         val classes = events.filter { it.source == AMIZONE }
-        if (!day.isAfter(last)) return classes.filter { it.day(zone) == day }.sortedBy { it.startMillis } to false
-        val weeksBack = (java.time.temporal.ChronoUnit.DAYS.between(last, day) + 6) / 7
-        val model = day.minusWeeks(weeksBack)
+        if (day <= last) return classes.filter { it.day(zone) == day }.sortedBy { it.startMillis } to false
+        val weeksBack = (last.daysUntil(day) + 6) / 7
+        val model = day.minus(weeksBack * 7, DateTimeUnit.DAY)
         return classes.filter { it.day(zone) == model }.map { it.copy(startMillis = it.startMillis + weeksBack * 7 * DAY_MS, endMillis = it.endMillis?.plus(weeksBack * 7 * DAY_MS)) }.sortedBy { it.startMillis } to true
     }
 
@@ -60,7 +68,7 @@ object AttendancePlan {
      */
     fun leave(
         snap: AttSnapshot, events: List<Event>, days: Set<LocalDate>, now: Long, today: LocalDate,
-        target: Int, green: Int, yellow: Int, zone: ZoneId = AMIZONE_ZONE,
+        target: Int, green: Int, yellow: Int, zone: TimeZone = AMIZONE_TZ,
     ): List<Miss> {
         val missed = days.sorted().flatMap { d ->
             val (list, est) = classesOn(d, events, today, zone)

@@ -54,30 +54,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.datetime.toJavaLocalDate
 
-/** One holiday as Amizone lists it (its calendar feed marks them sType "H"). */
-data class Holiday(val date: LocalDate, val name: String)
-
-private val FEED_TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd hh:mm:ss a", Locale.US)
-
-/** The holidays in a GetDiaryEvents array, one per day (a multi-day entry is spread over its days), sorted. Throws on a malformed holiday row. */
-fun parseHolidays(arr: JSONArray): List<Holiday> = (0 until arr.length()).map { arr.getJSONObject(it) }
-    .filter { it.optString("sType") == "H" }
-    .flatMap { o ->
-        val name = o.getString("title").replace(Regex("\\s+"), " ").trim()
-        val from = LocalDateTime.parse(o.getString("start"), FEED_TIME).toLocalDate()
-        val to = LocalDateTime.parse(o.getString("end"), FEED_TIME).toLocalDate().coerceIn(from, from.plusDays(30))
-        generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { Holiday(it, name) }.toList()
-    }.distinct().sortedWith(compareBy({ it.date }, { it.name }))
-
-private fun LocalDate.coerceIn(lo: LocalDate, hi: LocalDate) = if (isBefore(lo)) lo else if (isAfter(hi)) hi else this
+/** The holiday's date as java.time, for the screens below (Holiday itself is shared with the iPhone app). */
+val Holiday.jdate: LocalDate get() = date.toJavaLocalDate()
 
 /** The last synced holidays, kept in the ordinary prefs so they show offline. */
 object HolidayStore {
     private const val KEY = "holidays"
     fun load(ctx: Context): List<Holiday> = try {
         val arr = JSONArray(ctx.prefs.getString(KEY, null) ?: "[]")
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map { Holiday(LocalDate.parse(it.getString("d")), it.getString("n")) }
+        (0 until arr.length()).map { arr.getJSONObject(it) }.map { Holiday(kotlinx.datetime.LocalDate.parse(it.getString("d")), it.getString("n")) }
     } catch (e: Exception) { emptyList() }
 
     fun updatedAt(ctx: Context) = ctx.prefs.getLong("holidaysAt", 0)
@@ -101,7 +88,7 @@ object HolidaySync {
             val first = LocalDate.now(AMIZONE_ZONE).withDayOfMonth(1)
             val r = AmizoneSync.fetch("/Calendar/home/GetDiaryEvents", mapOf("start" to first.toString(), "end" to first.plusMonths(12).toString()), cookies, ua, xhr = true, json = true)
             if (SessionCheck.classify(r.code, r.contentType, r.body) != Verdict.OK) return
-            HolidayStore.save(ctx, parseHolidays(JSONArray(SessionCheck.trimBody(r.body))))
+            HolidayStore.save(ctx, parseHolidays(SessionCheck.trimBody(r.body)))
         } catch (e: Exception) { /* offline or a changed format: the last synced holidays stay */ }
     }
 }
@@ -112,7 +99,7 @@ fun daysAwayText(from: LocalDate, to: LocalDate): String = when (val d = ChronoU
 }
 
 /** The next holiday from [today] on, for the Home card's one-liner. */
-fun nextHoliday(list: List<Holiday>, today: LocalDate) = list.firstOrNull { !it.date.isBefore(today) }
+fun nextHoliday(list: List<Holiday>, today: LocalDate) = list.firstOrNull { !it.jdate.isBefore(today) }
 
 /** On the home screen: the next holiday at a glance. Opens the Holidays screen. */
 @Composable
@@ -122,7 +109,7 @@ fun HolidaysCard(list: List<Holiday>, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick).padding(16.dp)) {
         Text("Holidays", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (next != null) "${next.name}, ${daysAwayText(today, next.date).replaceFirstChar { it.lowercase() }}" else if (list.isEmpty()) "Tap to see upcoming holidays" else "No more holidays listed",
+            if (next != null) "${next.name}, ${daysAwayText(today, next.jdate).replaceFirstChar { it.lowercase() }}" else if (list.isEmpty()) "Tap to see upcoming holidays" else "No more holidays listed",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -133,8 +120,8 @@ fun HolidaysCard(list: List<Holiday>, onClick: () -> Unit) {
 fun HolidaysScreen(holidays: List<Holiday>, updatedAt: Long, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val today = LocalDate.now(AMIZONE_ZONE)
-    val byDate = remember(holidays) { holidays.groupBy { it.date } }
-    val upcoming = remember(holidays) { holidays.filter { !it.date.isBefore(today) } }
+    val byDate = remember(holidays) { holidays.groupBy { it.jdate } }
+    val upcoming = remember(holidays) { holidays.filter { !it.jdate.isBefore(today) } }
     val first = YearMonth.from(today).minusMonths(1) // one month back, so the month just gone can still be looked at
     val pager = rememberPagerState(initialPage = 1) { 14 }
     val scope = rememberCoroutineScope()
@@ -199,11 +186,11 @@ fun HolidaysScreen(holidays: List<Holiday>, updatedAt: Long, onBack: () -> Unit)
                     Column(Modifier.weight(1f)) {
                         Text(h.name, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            h.date.format(DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault())),
+                            h.jdate.format(DateTimeFormatter.ofPattern("EEEE, d MMM yyyy", Locale.getDefault())),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(daysAwayText(today, h.date), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(daysAwayText(today, h.jdate), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             }
             item {

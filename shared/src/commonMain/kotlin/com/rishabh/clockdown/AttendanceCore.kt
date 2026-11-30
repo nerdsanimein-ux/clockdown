@@ -1,6 +1,10 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class)
+
 package com.rishabh.clockdown
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 // Attendance types, arithmetic and Amizone's attendance pages: shared by the Android and iPhone apps (pure, no platform calls).
 
@@ -42,6 +46,26 @@ data class AttSnapshot(val courses: List<CourseAtt>, val updatedAt: Long) {
     val total get() = counted.sumOf { it.total }
 
     fun course(code: String?) = courses.firstOrNull { it.code.equals(code, ignoreCase = true) }
+
+    /**
+     * null = nothing to say (course not in the list, or not tracked). Today's class with no row yet is [ClassMark.NOT_MARKED].
+     * Amizone's per-class timetable mark ([Event.amizoneMark]) wins: a history row covers back-to-back periods together
+     * (present 1, absent 1 for a double period), so on its own it can't say WHICH period was missed.
+     */
+    fun markFor(e: Event): ClassMark? {
+        val c = course(e.courseCode)?.takeIf { it.tracked } ?: return null
+        val at = Instant.fromEpochMilliseconds(e.startMillis).toLocalDateTime(AMIZONE_TZ)
+        val hhmm = at.hour.toString().padStart(2, '0') + ":" + at.minute.toString().padStart(2, '0')
+        val r = c.records.firstOrNull { it.date == at.date && it.slots.any { s -> s.startsWith(hhmm) } }
+        when (e.amizoneMark) {
+            "A" -> return ClassMark.ABSENT
+            "P" -> return if (r?.od == true) ClassMark.OD else ClassMark.PRESENT
+        }
+        if (r == null) return ClassMark.NOT_MARKED
+        // A grouped row with both present and absent periods, and no per-class mark yet: don't guess.
+        if (r.present > 0 && r.absent > 0 && r.slots.size > 1) return ClassMark.NOT_MARKED
+        return when (r.mark) { Mark.PRESENT -> ClassMark.PRESENT; Mark.OD -> ClassMark.OD; Mark.ABSENT -> ClassMark.ABSENT; null -> ClassMark.NOT_MARKED }
+    }
 }
 
 /** The arithmetic. Whole numbers only, so a course exactly on a threshold lands on the right side of it. */

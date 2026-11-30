@@ -96,44 +96,6 @@ enum class SyncResult(val message: String) {
     FAILED("Sync failed (network, server or format change)"),
 }
 
-private fun JSONObject.str(key: String) = if (isNull(key)) null else optString(key).trim().ifBlank { null }
-
-/** Turns the GetDiaryEvents array into events sorted by start time. Throws on any malformed row. Holidays (sType "H", id 0) are not classes; see [parseHolidays]. */
-fun parseClasses(arr: JSONArray): List<Event> = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("sType") != "H" }.map { o ->
-    val title = o.getString("title")
-    val given = o.str("CourseCode")
-    val code = given ?: title.substringBefore(" - ")
-    // Most campuses title a class "XY101 - NAME"; Gwalior's title is the name alone, which can itself hold " - " ("STUDIES - I").
-    val name = if (given == null || title.startsWith("$given - ")) title.substringAfter(" - ", title) else title
-    fun millis(key: String) = LocalDateTime.parse(o.getString(key), TIME).atZone(IST).toInstant().toEpochMilli()
-    Event(
-        name = name.replace(Regex("\\s+"), " ").trim(),
-        startMillis = millis("start"),
-        endMillis = millis("end"),
-        alarmMinutes = 0,
-        source = AMIZONE,
-        amizoneId = o.getLong("id"),
-        courseCode = code,
-        // FacultyName is HTML like "<b>Dr X (12345)</b> </br>Group/Sec - ..." at most campuses, plain "Dr X[12345],Dr Y[678]"
-        // at Gwalior: keep just the names.
-        faculty = o.str("FacultyName")?.let { Regex("<b>(.*?)</b>").find(it)?.groupValues?.get(1) ?: it.takeIf { '<' !in it } }
-            ?.split(",")?.map { it.replace(Regex("\\s*[(\\[]\\d+[)\\]]\\s*$"), "").replace(Regex("\\s+"), " ").trim() }
-            ?.filter { it.isNotEmpty() }?.joinToString(", ")?.ifBlank { null },
-        room = o.str("RoomNo"),
-        amizoneMark = markOf(o.str("AttndColor")),
-    )
-}.sortedBy { it.startMillis }
-
-/**
- * The coloured dot Amizone's own timetable shows per class: green "#4FCC4F" present, red "#F00" absent; anything else
- * (blue "#3A87AD" = not marked yet, empty = not tracked) is null. Per class, so a double period with one absence is right.
- */
-fun markOf(color: String?): String? = when (color?.trim()?.uppercase()) {
-    "#4FCC4F" -> "P"
-    "#F00", "#FF0000", "RED" -> "A"
-    else -> null
-}
-
 /** What one request to the portal returned. Request cookies are deliberately not kept; [location] is where a redirect pointed. */
 internal class Reply(val code: Int, val contentType: String?, val body: String, val setCookies: List<String> = emptyList(), val location: String? = null) {
     /** What an HTML attendance page's answer means for the session; null = a normal page, but not the one we expected (it changed shape). */
@@ -171,14 +133,14 @@ object AmizoneSync {
         // The endpoint ignores `end` and returns only the `start` day, so fetch each day separately.
         // All days must succeed before anything is changed, so a failure never leaves a half-updated timetable.
         val today = LocalDate.now(IST)
-        val rows = mutableListOf<JSONArray>()
+        val rows = mutableListOf<String>() // each day's JSON array, checked as it arrives
         val renewed = mutableListOf<String>()
         val log = StringBuilder() // shown in the debug viewer: status and body only, never cookies
         for (day in (0L..7L).map { today.plusDays(it) }) {
             val r = try { fetchDay(day, cookies, ua) } catch (e: IOException) { return failed(ctx, "no connection (${e.javaClass.simpleName})") }
             log.append("== $day  HTTP ${r.code}\n${r.body.take(30_000)}\n\n")
             when (SessionCheck.classify(r.code, r.contentType, r.body)) {
-                Verdict.OK -> { renewed += r.setCookies; rows += try { JSONArray(SessionCheck.trimBody(r.body)) } catch (e: JSONException) { return failed(ctx, "unreadable reply for $day") } }
+                Verdict.OK -> { renewed += r.setCookies; rows += try { SessionCheck.trimBody(r.body).also { JSONArray(it) } } catch (e: JSONException) { return failed(ctx, "unreadable reply for $day") } }
                 Verdict.EXPIRED -> { p.edit().putString("lastJson", log.toString()).apply(); return expired(ctx) }
                 Verdict.PROBLEM -> { p.edit().putString("lastJson", log.toString()).apply(); return failed(ctx, "unexpected reply HTTP ${r.code} for $day") }
             }
@@ -240,7 +202,7 @@ object AmizoneSync {
         val r = try { fetchDay(LocalDate.now(IST), cookies, ua) } catch (e: IOException) { return }
         if (SessionCheck.classify(r.code, r.contentType, r.body) != Verdict.OK) return
         Session.renew(ctx, r.setCookies)
-        val today = try { parseClasses(JSONArray(SessionCheck.trimBody(r.body))) } catch (e: Exception) { return }
+        val today = try { parseClasses(SessionCheck.trimBody(r.body)) } catch (e: Exception) { return }
         val dao = AppDb.get(ctx)
         today.forEach { e -> e.amizoneId?.let { dao.setAmizoneMark(it, e.amizoneMark) } }
     }
