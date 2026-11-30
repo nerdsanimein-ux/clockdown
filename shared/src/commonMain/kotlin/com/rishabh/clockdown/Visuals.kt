@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
-
 package com.rishabh.clockdown
 
 import androidx.compose.animation.AnimatedContent
@@ -22,11 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,7 +94,7 @@ fun ProgressVisual(style: Int, progress: Float, color: Color, modifier: Modifier
 fun Countdown(ms: Long, color: Color, fontSize: TextUnit, modifier: Modifier = Modifier) {
     val total = ms.coerceAtLeast(0) / 1000
     val text = (if (total >= 86400) "${total / 86400}d " else "") +
-        "%02d:%02d:%02d".format(total % 86400 / 3600, total % 3600 / 60, total % 60)
+        listOf(total % 86400 / 3600, total % 3600 / 60, total % 60).joinToString(":") { it.toString().padStart(2, '0') }
     val cell = with(LocalDensity.current) { fontSize.toDp() * 0.6f }
     val style = MaterialTheme.typography.displayLarge.copy(fontSize = fontSize, lineHeight = fontSize * 1.1f, color = color)
     Row(modifier, verticalAlignment = Alignment.Bottom) {

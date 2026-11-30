@@ -137,6 +137,7 @@ object Defaults {
         classStyle = WidgetStyle.of(prefs.getString("classStyle", null)) ?: WidgetStyle.CARD
         classColor = prefs.getInt("classColor", -1).takeIf { it >= 0 }
         classProgress = prefs.getInt("classProgress", -1).takeIf { it >= 0 }
+        ClassDefaults.update(classColor, classProgress) // the shared screens read these
         version++
     }
 

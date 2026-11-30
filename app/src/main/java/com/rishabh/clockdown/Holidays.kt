@@ -101,19 +101,7 @@ fun daysAwayText(from: LocalDate, to: LocalDate): String = when (val d = ChronoU
 /** The next holiday from [today] on, for the Home card's one-liner. */
 fun nextHoliday(list: List<Holiday>, today: LocalDate) = list.firstOrNull { !it.jdate.isBefore(today) }
 
-/** On the home screen: the next holiday at a glance. Opens the Holidays screen. */
-@Composable
-fun HolidaysCard(list: List<Holiday>, onClick: () -> Unit) {
-    val today = LocalDate.now(AMIZONE_ZONE)
-    val next = nextHoliday(list, today)
-    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable(onClick = onClick).padding(16.dp)) {
-        Text("Holidays", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (next != null) "${next.name}, ${daysAwayText(today, next.jdate).replaceFirstChar { it.lowercase() }}" else if (list.isEmpty()) "Tap to see upcoming holidays" else "No more holidays listed",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+// HolidaysCard (the Home card) is in the shared module: HomeScreen.kt.
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
