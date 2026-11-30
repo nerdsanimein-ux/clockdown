@@ -45,12 +45,20 @@ A free Apple ID's app works for 7 days; run it from Xcode again to renew. The $9
 
 ## What to test
 
-1. **Sign in to Amizone** (Home → "Sign in" / the settings button → Sign in). Type the login and solve the captcha.
-   *The big question: does Amizone's captcha work on iPhone, and does it land back in the app signed in?*
-2. Home shows today's and tomorrow's classes; Attendance shows your numbers.
-3. Pull down on Attendance to refresh; the refresh button on Home syncs again.
-4. Make a timer a few minutes ahead: a notification should come (allow notifications when asked).
-5. Close the app fully and open it again: everything should still be there.
-6. Settings button → Sign out, then sign in again.
+Use an iPhone on **iOS 26** for the alarm test if you have one (Settings → General → About → iOS Version).
 
-Not in this build yet: the LMS tab, auto-login with a saved password, loud alarms (AlarmKit), widgets, iPhone Settings.
+1. **Sign in to Amizone** (Home → Sign in, or Settings → Sign in). Type the login and solve the captcha.
+   *The big question: does Amizone's captcha work on iPhone, and does it land back in the app signed in?*
+2. Home shows today's and tomorrow's classes; **Attendance** shows your numbers (pull down to refresh).
+3. **LMS** tab: courses, Due soon, Updates. Open a course, then a file or link: it should open signed in inside the app.
+   Open an assignment: "Check Moodle again" should work.
+4. **Settings** (gear on Home): change class reminders, attendance target, theme. All should stick after closing the app.
+5. **Reminders**: allow notifications, make a timer 3–4 minutes ahead with a 1–2 minute alarm. On iOS 26 with
+   "Ring like an alarm" on, it should ring like the Clock app (allow alarms when asked); otherwise a notification.
+6. **Auto-login**: Settings → Sign out, then Sign in again. Your login should be filled in; touch the page once the
+   captcha is done and it should press Login by itself. ("Forget saved login" in Settings removes it.)
+7. Close the app fully and open it again: everything should still be there.
+
+If something fails, a screenshot (or Xcode's red error text) is all that's needed to fix it.
+
+Not in this build: widgets (they need the $99 Apple account for App Groups), sharing a downloaded file.
