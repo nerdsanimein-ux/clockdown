@@ -17,7 +17,7 @@ sentry = "8.58.0"
 orgJson = "20260814"
 mlkitDocScanner = "16.0.0"
 kotlinxDatetime = "0.7.1"
-composeMultiplatform = "1.12.2"
+composeMultiplatform = "1.10.3"
 kotlinxSerialization = "1.9.0"
 
 [libraries]
