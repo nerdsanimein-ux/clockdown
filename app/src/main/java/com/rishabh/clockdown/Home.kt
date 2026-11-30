@@ -289,6 +289,8 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
         ) else if (tab == 1) AttendanceTab(
             snap = attendance, events = events, connected = connected, expired = expired, failure = attFailure, refreshing = attSyncing,
             onRefresh = ::refreshAttendance, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) },
+            settings = tick.let { ctx.attSettings }, // read again after a change (tick)
+            onTarget = { ctx.prefs.edit().putInt("attTarget", it).apply(); tick++; kotlin.concurrent.thread { Scheduler.refreshWidget(ctx) } },
         ) else HomeScreen(
             events = events, now = now, connected = connected, syncing = syncing,
             expired = expired, unconfirmedSince = unconfirmedSince,

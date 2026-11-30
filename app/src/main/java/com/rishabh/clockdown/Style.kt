@@ -78,41 +78,6 @@ fun Event.emojiOrDefault(): String = emoji ?: if (source == AMIZONE) {
         ?: FALLBACK_EMOJI[Math.floorMod(courseCode.hashCode(), FALLBACK_EMOJI.size)] // stable per course, so it doesn't flicker
 } else "📌"
 
-private val SMALL_WORDS = setOf("and", "or", "of", "in", "on", "for", "to", "the", "a", "an", "at", "by", "with")
-private val ROMAN = Regex("^(I|II|III|IV|V|VI|VII|VIII|IX|X)$")
-
-/**
- * "GOAL SETTING AND TIME MANAGEMENT-I (VAC-III)" -> "Goal Setting and Time Management-I (VAC-III)".
- * Only ALL-CAPS text is converted (anything already mixed-case is left alone); Roman numerals and short tags
- * inside brackets keep their capitals.
- */
-fun titleCase(s: String): String {
-    if (s.any { it.isLowerCase() }) return s
-    val out = StringBuilder()
-    var depth = 0
-    var first = true
-    var i = 0
-    while (i < s.length) {
-        val c = s[i]
-        if (c == '(') depth++ else if (c == ')') depth = maxOf(0, depth - 1)
-        if (!c.isLetter()) { out.append(c); i++; continue }
-        var j = i
-        while (j < s.length && s[j].isLetter()) j++
-        val w = s.substring(i, j)
-        out.append(
-            when {
-                ROMAN.matches(w) -> w
-                depth > 0 && w.length <= 4 -> w
-                !first && w.lowercase() in SMALL_WORDS -> w.lowercase()
-                else -> w.lowercase().replaceFirstChar { it.uppercase() }
-            },
-        )
-        first = false
-        i = j
-    }
-    return out.toString()
-}
-
 /** Display name: the portal sends course names in ALL CAPS, which is shouted at you on every card. */
 fun Event.title() = if (source == AMIZONE) titleCase(name) else name
 

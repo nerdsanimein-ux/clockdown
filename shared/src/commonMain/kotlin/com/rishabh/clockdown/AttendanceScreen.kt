@@ -2,12 +2,9 @@
 
 package com.rishabh.clockdown
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,6 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,40 +49,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** The attendance on screen, for the class cards that show whether today's classes were marked. Null before the first load. */
 val LocalAttendance = staticCompositionLocalOf<AttSnapshot?> { null }
 
-internal val GREEN = Color(0xFF57B947)
-internal val YELLOW = Color(0xFFE9A92E)
-internal val RED = Color(0xFFE9604A)
+val GREEN = Color(0xFF57B947)
+val YELLOW = Color(0xFFE9A92E)
+val RED = Color(0xFFE9604A)
 
-internal fun zoneColor(z: Zone) = when (z) { Zone.GREEN -> GREEN; Zone.YELLOW -> YELLOW; Zone.RED -> RED }
+fun zoneColor(z: Zone) = when (z) { Zone.GREEN -> GREEN; Zone.YELLOW -> YELLOW; Zone.RED -> RED }
 private fun zoneWord(z: Zone) = when (z) { Zone.GREEN -> "green"; Zone.YELLOW -> "yellow"; Zone.RED -> "red" }
 
-private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
-private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+/** The attendance settings the screens use: the target and Amizone's colour lines. The app reads them from its own storage. */
+data class AttSettings(val target: Int, val green: Int, val yellow: Int) {
+    fun zoneOf(c: CourseAtt) = AttMath.zone(c.attended, c.total, green, yellow)
+}
 
-private fun Event.local() = Instant.ofEpochMilli(startMillis).atZone(zone)
-private fun Event.at() = local().format(TIME).lowercase()
+/** Read by every attendance composable; [AttendanceTab] provides it. */
+val LocalAttSettings = compositionLocalOf { AttSettings(75, 85, 75) }
+
+private fun Event.local() = localTime(startMillis)
+private fun Event.at() = clock(local())
 
 /** "Today 2:01 pm", "Tomorrow 9:30 am", "Fri 9:30 am". */
-private fun whenText(e: Event, today: LocalDate): String = e.local().toLocalDate().let { d ->
-    when (d) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> d.format(DAY) } + " " + e.at()
+private fun whenText(e: Event, today: LocalDate): String = e.local().date.let { d ->
+    when (d) { today -> "Today"; today.plus(1, DateTimeUnit.DAY) -> "Tomorrow"; else -> shortDay(d) } + " " + e.at()
 }
 
 /** The line that matters for a subject: how many to attend to reach the target, or how many can be missed. */
-internal fun message(ctx: Context, c: CourseAtt): String {
+fun message(c: CourseAtt, t: Int): String {
     if (!c.tracked) return "Not tracked by Amizone"
     if (c.total == 0) return "No classes marked yet"
-    val t = ctx.attTarget
     return if (c.attended * 100 < t * c.total) AttMath.toReach(c.attended, c.total, t).let { "Attend the next $it class${if (it == 1) "" else "es"} to reach $t%" }
     else AttMath.canMiss(c.attended, c.total, t).let { if (it == 0) "You can't miss a class and stay above $t%" else "You can miss $it class${if (it == 1) "" else "es"} and stay above $t%" }
 }
@@ -93,21 +93,33 @@ internal fun message(ctx: Context, c: CourseAtt): String {
 fun AttendanceTab(
     snap: AttSnapshot?, events: List<Event>, connected: Boolean, expired: Boolean, failure: String?,
     refreshing: Boolean, onRefresh: () -> Unit, onReconnect: () -> Unit,
+    /** The target and colour lines; [onTarget] saves a new target (the app also refreshes its widgets). */
+    settings: AttSettings, onTarget: (Int) -> Unit,
 ) {
-    val ctx = LocalContext.current
+    CompositionLocalProvider(LocalAttSettings provides settings) {
+        AttendanceContent(snap, events, connected, expired, failure, refreshing, onRefresh, onReconnect, onTarget)
+    }
+}
+
+@Composable
+private fun AttendanceContent(
+    snap: AttSnapshot?, events: List<Event>, connected: Boolean, expired: Boolean, failure: String?,
+    refreshing: Boolean, onRefresh: () -> Unit, onReconnect: () -> Unit, onTarget: (Int) -> Unit,
+) {
+    val s = LocalAttSettings.current
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var leaveOpen by rememberSaveable { mutableStateOf(false) }
     var whatIf by rememberSaveable { mutableStateOf(false) }
     val chosen = snap?.courses?.firstOrNull { it.code == selected }
-    val now = System.currentTimeMillis()
-    val today = LocalDate.now(zone)
+    val now = nowMillis()
+    val today = todayHere()
     val classes = events.filter { it.source == AMIZONE }
 
-    if (snap != null && leaveOpen) { BackHandler { leaveOpen = false }; LeavePlanner(snap, classes, now, today) { leaveOpen = false }; return }
-    if (snap != null && chosen != null) { BackHandler { selected = null }; SubjectScreen(chosen, snap, classes, now, today) { selected = null }; return }
+    if (snap != null && leaveOpen) { PlatformBack { leaveOpen = false }; LeavePlanner(snap, classes, now, today) { leaveOpen = false }; return }
+    if (snap != null && chosen != null) { PlatformBack { selected = null }; SubjectScreen(chosen, snap, classes, now, today) { selected = null }; return }
 
     // "If I skip today's classes": today's classes not marked yet count as missed. Marked ones already count.
-    val todays = classes.filter { it.local().toLocalDate() == today }
+    val todays = classes.filter { it.local().date == today }
     val skipped = if (whatIf && snap != null) todays.filter { snap.markFor(it) == ClassMark.NOT_MARKED }.groupingBy { it.courseCode?.lowercase() }.eachCount() else emptyMap()
     fun extra(c: CourseAtt) = skipped[c.code.lowercase()] ?: 0
 
@@ -128,7 +140,7 @@ fun AttendanceTab(
                 } else if (failure == "format") item {
                     Notice("Attendance couldn't be read right now", "Amizone's page may have changed. Showing the last numbers we could read. Try again later.", null, null)
                 } else if (failure != null && snap != null) item {
-                    Notice("Couldn't refresh", "Showing the last numbers from ${AttendanceSync.updatedText(snap.updatedAt)}.", null, null)
+                    Notice("Couldn't refresh", "Showing the last numbers from ${updatedText(snap.updatedAt)}.", null, null)
                 }
 
                 if (snap == null) {
@@ -141,7 +153,7 @@ fun AttendanceTab(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Stay above", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TargetChips(ctx.attTarget) { ctx.prefs.edit().putInt("attTarget", it).apply(); refreshWidgets(ctx) }
+                        TargetChips(s.target, onTarget)
                     }
                 }
 
@@ -172,8 +184,8 @@ fun AttendanceTab(
                 }
 
                 val tracked = snap.courses.filter { it.tracked }
-                val watch = tracked.filter { it.total > 0 && ctx.zoneOf(it) != Zone.GREEN }
-                    .sortedWith(compareByDescending<CourseAtt> { ctx.zoneOf(it).ordinal }.thenBy { it.attended.toDouble() / it.total })
+                val watch = tracked.filter { it.total > 0 && s.zoneOf(it) != Zone.GREEN }
+                    .sortedWith(compareByDescending<CourseAtt> { s.zoneOf(it).ordinal }.thenBy { it.attended.toDouble() / it.total })
                 val rest = tracked.filter { it !in watch }.sortedBy { it.name }
 
                 if (watch.isNotEmpty()) {
@@ -202,10 +214,9 @@ fun AttendanceTab(
     }
 }
 
-private fun refreshWidgets(ctx: Context) { kotlin.concurrent.thread { Scheduler.refreshWidget(ctx) } }
 
 @Composable
-internal fun TargetChips(current: Int, onPick: (Int) -> Unit) {
+fun TargetChips(current: Int, onPick: (Int) -> Unit) {
     var picked by remember(current) { mutableStateOf(current) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(75, 80, 85).forEach { v -> FilterChip(picked == v, { picked = v; onPick(v) }, label = { Text("$v%") }) }
@@ -250,18 +261,18 @@ private fun EmptyAttendance(connected: Boolean, expired: Boolean, failure: Strin
 
 @Composable
 private fun Overview(snap: AttSnapshot, extra: Int) {
-    val ctx = LocalContext.current
+    val s = LocalAttSettings.current
     val a = snap.attended
     val t = snap.total
-    val z = AttMath.zone(a, t, ctx.attGreen, ctx.attYellow)
-    val counts = snap.counted.groupingBy { ctx.zoneOf(it) }.eachCount()
+    val z = AttMath.zone(a, t, s.green, s.yellow)
+    val counts = snap.counted.groupingBy { s.zoneOf(it) }.eachCount()
     Surface(shape = MaterialTheme.shapes.extraLarge, color = zoneColor(z).copy(alpha = 0.16f)) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Text("OVERALL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(if (t == 0) "–" else AttMath.percent(a, t) + "%", style = MaterialTheme.typography.displayMedium, color = zoneColor(z))
                 if (extra > 0 && t > 0) {
-                    val z2 = AttMath.zone(a, t + extra, ctx.attGreen, ctx.attYellow)
+                    val z2 = AttMath.zone(a, t + extra, s.green, s.yellow)
                     Text("  →  ${AttMath.percent(a, t + extra)}%", style = MaterialTheme.typography.headlineSmall, color = zoneColor(z2), modifier = Modifier.padding(bottom = 6.dp))
                 }
             }
@@ -269,7 +280,7 @@ private fun Overview(snap: AttSnapshot, extra: Int) {
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Zone.entries.forEach { zz -> ZoneCount(zz, counts[zz] ?: 0) }
             }
-            Text("Updated ${AttendanceSync.updatedText(snap.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+            Text("Updated ${updatedText(snap.updatedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -288,8 +299,8 @@ private fun ZoneCount(z: Zone, n: Int) {
 
 @Composable
 private fun CourseCard(c: CourseAtt, events: List<Event>, now: Long, today: LocalDate, extra: Int, whatIf: Boolean, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val z = ctx.zoneOf(c)
+    val s = LocalAttSettings.current
+    val z = s.zoneOf(c)
     val next = events.filter { it.courseCode.equals(c.code, true) && it.startMillis > now }.minByOrNull { it.startMillis }
     Surface(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(onClick = onClick), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
@@ -301,13 +312,13 @@ private fun CourseCard(c: CourseAtt, events: List<Event>, now: Long, today: Loca
                 }
                 Text(c.code, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.size(6.dp))
-                Text(message(ctx, c), style = MaterialTheme.typography.bodyMedium)
+                Text(message(c, s.target), style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Next class: " + (next?.let { whenText(it, today) } ?: "none in your timetable this week"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp),
                 )
                 if (whatIf && c.total > 0) {
-                    val z2 = AttMath.zone(c.attended, c.total + extra, ctx.attGreen, ctx.attYellow)
+                    val z2 = AttMath.zone(c.attended, c.total + extra, s.green, s.yellow)
                     Text(
                         if (extra == 0) "Skipping today changes nothing here" else "If you skip today: ${AttMath.percent(c.attended, c.total)}% → ${AttMath.percent(c.attended, c.total + extra)}%" +
                             if (z2 != z) " (${zoneWord(z2)})" else "",
@@ -328,8 +339,8 @@ private fun CourseCard(c: CourseAtt, events: List<Event>, now: Long, today: Loca
 /** One subject: a recovery plan if it is below the target, otherwise how much room there is; then its session history. */
 @Composable
 private fun SubjectScreen(c: CourseAtt, snap: AttSnapshot, events: List<Event>, now: Long, today: LocalDate, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val target = ctx.attTarget
+    val s = LocalAttSettings.current
+    val target = s.target
     val below = c.total > 0 && c.attended * 100 < target * c.total
     val plan = if (below) AttendancePlan.recovery(c, target, AttendancePlan.attendable(snap, c, events, now)) else null
     Scaffold(
@@ -344,11 +355,11 @@ private fun SubjectScreen(c: CourseAtt, snap: AttSnapshot, events: List<Event>, 
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = zoneColor(ctx.zoneOf(c)).copy(alpha = 0.16f)) {
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = zoneColor(s.zoneOf(c)).copy(alpha = 0.16f)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text(AttMath.percent(c.attended, c.total) + "%", style = MaterialTheme.typography.displaySmall, color = zoneColor(ctx.zoneOf(c)))
+                        Text(AttMath.percent(c.attended, c.total) + "%", style = MaterialTheme.typography.displaySmall, color = zoneColor(s.zoneOf(c)))
                         Text("${c.attended} of ${c.total} classes attended", style = MaterialTheme.typography.bodyMedium)
-                        Text(message(ctx, c), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+                        Text(message(c, s.target), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             }
@@ -364,7 +375,7 @@ private fun SubjectScreen(c: CourseAtt, snap: AttSnapshot, events: List<Event>, 
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(r.date.toJavaLocalDate().format(DAY), style = MaterialTheme.typography.titleSmall)
+                            Text(shortDay(r.date), style = MaterialTheme.typography.titleSmall)
                             if (r.slots.isNotEmpty()) Text(r.slots.joinToString(" · ") { it.replace("-", "–") }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val n = maxOf(r.present, r.absent)
@@ -398,7 +409,7 @@ private fun RecoveryPlan(plan: AttendancePlan.Recovery, target: Int, today: Loca
                     }
                 }
                 if (plan.reachedOn != null) {
-                    Text("Attend all of them and you reach $target% on ${plan.reachedOn!!.toJavaLocalDate().format(DAY)}.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Attend all of them and you reach $target% on ${shortDay(plan.reachedOn!!)}.", style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Text(
                         "Your timetable only has ${plan.classes.size} more class${if (plan.classes.size == 1) "" else "es"} for this subject (it covers about a week), " +
@@ -414,12 +425,12 @@ private fun RecoveryPlan(plan: AttendancePlan.Recovery, target: Int, today: Loca
 /** Pick days off; see which classes that misses and where each subject ends up. */
 @Composable
 private fun LeavePlanner(snap: AttSnapshot, events: List<Event>, now: Long, today: LocalDate, onBack: () -> Unit) {
-    val ctx = LocalContext.current
+    val s = LocalAttSettings.current
     var picked by rememberSaveable { mutableStateOf("") } // epoch days, comma separated (saveable on rotation)
-    val days = picked.split(",").mapNotNull { it.toLongOrNull() }.map { LocalDate.ofEpochDay(it) }.toSet()
-    val target = ctx.attTarget
-    val result = if (days.isEmpty()) emptyList() else AttendancePlan.leave(snap, events, days.map { it.toKotlinLocalDate() }.toSet(), now, today.toKotlinLocalDate(), target, ctx.attGreen, ctx.attYellow)
-    val horizon = today.plusDays(TIMETABLE_DAYS.toLong())
+    val days = picked.split(",").mapNotNull { it.toLongOrNull() }.map { LocalDate.fromEpochDays(it) }.toSet()
+    val target = s.target
+    val result = if (days.isEmpty()) emptyList() else AttendancePlan.leave(snap, events, days, now, today, target, s.green, s.yellow)
+    val horizon = today.plus(TIMETABLE_DAYS, DateTimeUnit.DAY)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -434,18 +445,18 @@ private fun LeavePlanner(snap: AttSnapshot, events: List<Event>, now: Long, toda
             item { Text("Which days will you miss?", style = MaterialTheme.typography.titleMedium) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (0L..27L).map { today.plusDays(it) }.forEach { d ->
+                    (0..27).map { today.plus(it, DateTimeUnit.DAY) }.forEach { d ->
                         FilterChip(
                             d in days,
-                            { picked = (if (d in days) days - d else days + d).joinToString(",") { it.toEpochDay().toString() } },
-                            label = { Text((if (d.isAfter(horizon)) "~ " else "") + d.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault()))) },
+                            { picked = (if (d in days) days - d else days + d).joinToString(",") { it.toEpochDays().toString() } },
+                            label = { Text((if (d > horizon) "~ " else "") + dayNum(d)) },
                         )
                     }
                 }
             }
-            if (days.any { it.isAfter(horizon) }) item {
+            if (days.any { it > horizon }) item {
                 Text(
-                    "Days marked ~ are beyond your synced timetable (it covers until ${horizon.format(DAY)}). Those are estimated from the same weekday this week, so they can be wrong around holidays.",
+                    "Days marked ~ are beyond your synced timetable (it covers until ${shortDay(horizon)}). Those are estimated from the same weekday this week, so they can be wrong around holidays.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

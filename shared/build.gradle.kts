@@ -27,6 +27,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(compose.components.resources)
+            implementation(libs.compose.material.icons.core) // the same icons as the app's (androidx material-icons-core on Android)
             api(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json) // reading Amizone's JSON (no compiler plugin needed)
             api(libs.androidx.room.common) // Room's annotations on Event; the Android database itself is in the app
@@ -34,6 +35,7 @@ kotlin {
         androidMain.dependencies {
             // The app's own Material 3 (1.5 alpha), where the expressive motion is public; same version, nothing new for the app.
             implementation(libs.androidx.compose.material3)
+            implementation(libs.androidx.activity.compose) // the back gesture (PlatformBack); the app's own version
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

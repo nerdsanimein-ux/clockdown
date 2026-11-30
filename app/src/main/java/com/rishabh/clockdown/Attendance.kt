@@ -237,14 +237,12 @@ object AttendanceSync {
         }
     }
 
-    /** "11:41 am" or "yesterday, 6:02 pm": when the numbers on screen were last confirmed. */
-    fun updatedText(millis: Long): String {
-        if (millis == 0L) return "never"
-        val at = Instant.ofEpochMilli(millis).atZone(zone)
-        val day = if (at.toLocalDate() == LocalDate.now(zone)) "" else at.format(DateTimeFormatter.ofPattern("d MMM, ", Locale.getDefault()))
-        return day + at.toLocalTime().format(title).lowercase()
-    }
+    /** When the numbers on screen were last confirmed (the shared screens write it the same way). */
+    fun updatedText(millis: Long): String = com.rishabh.clockdown.updatedText(millis)
 }
+
+/** The target and colour lines as the shared screens take them. */
+val Context.attSettings get() = AttSettings(attTarget, attGreen, attYellow)
 
 /** Carried by anything that should land on the Attendance screen: the widget, a notification. */
 const val EXTRA_OPEN_ATTENDANCE = "openAttendance"
