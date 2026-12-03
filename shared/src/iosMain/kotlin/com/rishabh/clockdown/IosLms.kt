@@ -113,7 +113,8 @@ object IosLms {
             form.action, null, ua, method = "POST", body = body, session = session, handleCookies = true,
             headers = mapOf("Content-Type" to "application/x-www-form-urlencoded", "Referer" to "https://s.amizone.net/Home", "Origin" to "https://s.amizone.net"),
         ) ?: throw IosLmsStop(LmsResult.FAILED)
-        val jar = config.HTTPCookieStorage?.cookiesForURL(NSURL(string = base)).orEmpty().filterIsInstance<NSHTTPCookie>()
+        // Moodle's cookie path is the folder with a slash ("/moodle_26odd/"); asking without it would match nothing.
+        val jar = session.configuration.HTTPCookieStorage?.cookiesForURL(NSURL(string = "$base/")).orEmpty().filterIsInstance<NSHTTPCookie>()
         val uid = LmsParse.userId(r.body)
         // It must land on the LMS's own host ("https://alms06.amizone.net"), never somewhere else the redirects went.
         val origin = base.substring(0, base.indexOf('/', 8).let { if (it < 0) base.length else it })
