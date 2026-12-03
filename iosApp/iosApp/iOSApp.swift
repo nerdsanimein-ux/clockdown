@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Shared
 import UserNotifications
+import BackgroundTasks
 
 /// The whole app is the shared Compose UI (shared/), shown full screen.
 @main
@@ -29,11 +30,28 @@ struct ComposeView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
 
-/// iOS hides notifications while their app is open; this shows them (banner and sound) anyway, like Android does.
+/// Shows notifications while the app is open (iOS hides them otherwise), and runs background refresh when iOS allows it.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    static let refreshTask = "com.rishabh.clockdown.refresh"
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
+            AppDelegate.askForRefresh() // the next one; iOS picks the actual time
+            var finished = false
+            func finish(_ ok: Bool) { if !finished { finished = true; task.setTaskCompleted(success: ok) } }
+            task.expirationHandler = { DispatchQueue.main.async { finish(false) } }
+            MainViewControllerKt.backgroundRefresh { ok in finish(ok.boolValue) }
+        }
+        AppDelegate.askForRefresh()
         return true
+    }
+
+    /// Asks iOS for a background refresh in an hour at the earliest. iOS decides if and when, based on how the app is used.
+    static func askForRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        try? BGTaskScheduler.shared.submit(request)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

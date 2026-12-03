@@ -2,7 +2,9 @@
 
 package com.rishabh.clockdown
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
@@ -171,5 +173,27 @@ object AttendanceParse {
                 )
             }.toList().sortedByDescending { it.date }
         } catch (e: AttendanceFormatException) { throw e } catch (e: Exception) { throw AttendanceFormatException("history-format") }
+    }
+}
+
+/** What changed between two snapshots, for the two notifications. Pure. */
+object AttendanceChanges {
+    class MarkNote(val course: CourseAtt, val mark: Mark)
+    class ZoneNote(val course: CourseAtt, val to: Zone)
+
+    /** Rows that are new or changed, dated today or yesterday (a long-offline phone doesn't spray a week of old news). */
+    fun marks(old: AttSnapshot, new: AttSnapshot, today: LocalDate): List<MarkNote> = new.courses.filter { it.tracked }.flatMap { c ->
+        val before = old.course(c.code)?.records?.associate { it.key to it.mark }.orEmpty()
+        c.records.filter { it.mark != null && it.date >= today.minus(1, DateTimeUnit.DAY) && before[it.key] != it.mark }
+            // A double period with any absence is news about the absence, not "Marked present".
+            .map { MarkNote(c, if (it.absent > 0) Mark.ABSENT else it.mark!!) }
+    }
+
+    /** Only drops: a subject that moved to a worse zone. */
+    fun drops(old: AttSnapshot, new: AttSnapshot, target: Int, yellow: Int): List<ZoneNote> = new.courses.filter { it.tracked && it.total > 0 }.mapNotNull { c ->
+        val o = old.course(c.code)?.takeIf { it.tracked && it.total > 0 } ?: return@mapNotNull null
+        val zOld = AttMath.zone(o.attended, o.total, target, yellow)
+        val zNew = AttMath.zone(c.attended, c.total, target, yellow)
+        if (zNew.ordinal > zOld.ordinal) ZoneNote(c, zNew) else null
     }
 }

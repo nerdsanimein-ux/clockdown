@@ -52,6 +52,8 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     var syncing by remember { mutableStateOf(false) }
     var lmsSyncing by remember { mutableStateOf(false) }
     var target by remember { mutableIntStateOf(IosStore.attTarget) }
+    var green by remember { mutableIntStateOf(IosStore.attGreen) }
+    var yellow by remember { mutableIntStateOf(IosStore.attYellow) }
     var signIn by remember { mutableStateOf(openSignIn) }
     var settings by remember { mutableStateOf(openSettings) }
     var editing by remember { mutableStateOf<Event?>(null) }
@@ -63,6 +65,8 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     fun reload() {
         events = IosStore.events(); attendance = IosStore.attendance(); holidays = IosStore.holidays(); lms = IosLms.load()
         cookies = IosStore.cookies; expired = IosStore.expired; lastSync = IosStore.lastSync; target = IosStore.attTarget
+        green = IosStore.attGreen; yellow = IosStore.attYellow
+        ClassDefaults.update(IosStore.classColor, IosStore.classProgress)
         IosReminders.reschedule(events)
     }
 
@@ -75,33 +79,26 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     }
 
     fun sync() {
-        val jar = cookies ?: return
-        if (syncing) return
+        if (cookies == null || syncing) return
         syncing = true
         scope.launch {
-            val (result, renewed) = IosAmizone.syncTimetable(jar, ua())
-            IosStore.cookies = renewed
-            when (result) {
-                IosSyncResult.OK -> {
-                    IosStore.expired = false; IosStore.lastSync = nowMillis(); failed = false
-                    attFailure = when (IosAmizone.syncAttendance(renewed, ua())) { IosSyncResult.OK -> null; else -> "network" }
-                }
-                IosSyncResult.SIGNED_OUT -> {
-                    IosStore.expired = true
-                    if (IosStore.loginId != null) signIn = true // a saved login: straight back to a one-tap sign-in
-                }
+            val out = IosSync.run(ua())
+            when (out?.result) {
+                IosSyncResult.OK -> { failed = false; attFailure = out.attFailure }
+                IosSyncResult.SIGNED_OUT -> if (IosStore.loginId != null) signIn = true // a saved login: straight back to a one-tap sign-in
+                null, IosSyncResult.NO_SESSION -> Unit
                 else -> failed = true
             }
             reload()
             syncing = false
-            if (result == IosSyncResult.OK) syncLms()
+            if (out?.result == IosSyncResult.OK) syncLms()
         }
     }
 
     LaunchedEffect(Unit) { ThemeMode.show(IosStore.theme); IosReminders.askPermission(); reload(); sync() }
 
     val connected = cookies != null
-    val attSettings = AttSettings(target, 85, 75)
+    val attSettings = AttSettings(target, green, yellow)
     val actions = remember { IosLmsActions(ua, openWeb = { lmsPage = it }, onChanged = { lms = IosLms.load() }) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box {
@@ -177,5 +174,38 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                 onClose = { signIn = false },
             )
         }
+    }
+}
+
+/**
+ * One Amizone refresh, for the app and for background refresh: the timetable, then attendance (with its alerts), then the
+ * reminders set again. Null when one is already running.
+ */
+object IosSync {
+    class Outcome(val result: IosSyncResult, val attFailure: String?)
+
+    private var running = false
+
+    suspend fun run(ua: String): Outcome? {
+        val jar = IosStore.cookies ?: return Outcome(IosSyncResult.NO_SESSION, null)
+        if (running) return null
+        running = true
+        try {
+            val (result, renewed) = IosAmizone.syncTimetable(jar, ua)
+            IosStore.cookies = renewed
+            var attFailure: String? = null
+            when (result) {
+                IosSyncResult.OK -> {
+                    IosStore.expired = false; IosStore.lastSync = nowMillis()
+                    val old = IosStore.attendance()
+                    attFailure = if (IosAmizone.syncAttendance(renewed, ua) == IosSyncResult.OK) null else "network"
+                    if (attFailure == null) IosReminders.attendanceChanged(old, IosStore.attendance())
+                }
+                IosSyncResult.SIGNED_OUT -> IosStore.expired = true
+                else -> Unit
+            }
+            IosReminders.reschedule(IosStore.events())
+            return Outcome(result, attFailure)
+        } finally { running = false }
     }
 }

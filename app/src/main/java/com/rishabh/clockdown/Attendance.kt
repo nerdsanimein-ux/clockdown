@@ -21,7 +21,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 
 // Attendance data lives only on this phone: in the app's private preferences (excluded from backups), never in a log,
 // a crash report or any other network call. The only thing that ever leaves is a failure TYPE (see AttendanceSync).
@@ -90,27 +90,7 @@ object AttendanceStore {
     )
 }
 
-/** What changed between two snapshots, for the two notifications. Pure. */
-object AttendanceChanges {
-    class MarkNote(val course: CourseAtt, val mark: Mark)
-    class ZoneNote(val course: CourseAtt, val to: Zone)
-
-    /** Rows that are new or changed, dated today or yesterday (a long-offline phone doesn't spray a week of old news). */
-    fun marks(old: AttSnapshot, new: AttSnapshot, today: LocalDate): List<MarkNote> = new.courses.filter { it.tracked }.flatMap { c ->
-        val before = old.course(c.code)?.records?.associate { it.key to it.mark }.orEmpty()
-        c.records.filter { it.mark != null && !it.date.toJavaLocalDate().isBefore(today.minusDays(1)) && before[it.key] != it.mark }
-            // A double period with any absence is news about the absence, not "Marked present".
-            .map { MarkNote(c, if (it.absent > 0) Mark.ABSENT else it.mark!!) }
-    }
-
-    /** Only drops: a subject that moved to a worse zone. */
-    fun drops(old: AttSnapshot, new: AttSnapshot, target: Int, yellow: Int): List<ZoneNote> = new.courses.filter { it.tracked && it.total > 0 }.mapNotNull { c ->
-        val o = old.course(c.code)?.takeIf { it.tracked && it.total > 0 } ?: return@mapNotNull null
-        val zOld = AttMath.zone(o.attended, o.total, target, yellow)
-        val zNew = AttMath.zone(c.attended, c.total, target, yellow)
-        if (zNew.ordinal > zOld.ordinal) ZoneNote(c, zNew) else null
-    }
-}
+// AttendanceChanges (what changed between two snapshots) is in the shared module (AttendanceCore.kt).
 
 enum class AttResult(val message: String) {
     OK("Attendance updated"),
@@ -226,7 +206,7 @@ object AttendanceSync {
             .setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(heading).setContentText(text)
             .setContentIntent(open(ctx)).setAutoCancel(true).build())
         val name = { c: CourseAtt -> titleCase(c.name) }
-        if (ctx.attNotifyMarks) AttendanceChanges.marks(old, new, LocalDate.now(AMIZONE_ZONE)).take(4).forEach { n ->
+        if (ctx.attNotifyMarks) AttendanceChanges.marks(old, new, LocalDate.now(AMIZONE_ZONE).toKotlinLocalDate()).take(4).forEach { n ->
             val what = when (n.mark) { Mark.PRESENT -> "present"; Mark.OD -> "present (OD)"; Mark.ABSENT -> "absent" }
             post(2_000_000 + Math.floorMod(n.course.code.hashCode(), 100_000), "Marked $what", "Marked $what in ${name(n.course)}")
         }

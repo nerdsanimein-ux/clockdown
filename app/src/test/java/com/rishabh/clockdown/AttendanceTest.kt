@@ -129,17 +129,17 @@ class AttendanceTest {
         assertNull(markOf("#3A87AD")); assertNull(markOf("")); assertNull(markOf(null))
         // The "marked" notification for that row is about the absence.
         val before = mixed.copy(courses = mixed.courses.map { it.copy(records = emptyList()) })
-        assertEquals(Mark.ABSENT, AttendanceChanges.marks(before, mixed, today).single().mark)
+        assertEquals(Mark.ABSENT, AttendanceChanges.marks(before, mixed, today.toKotlinLocalDate()).single().mark)
     }
 
     // ---- notifications
 
     @Test fun markChangesAreOnlyNewOrChangedRecentRows() {
         val old = snap.copy(courses = snap.courses.map { if (it.code == "AB101") it.copy(records = it.records.drop(1)) else it })
-        val n = AttendanceChanges.marks(old, snap, today)
+        val n = AttendanceChanges.marks(old, snap, today.toKotlinLocalDate())
         assertEquals(1, n.size) // the new row dated today; the week-old row is not news
         assertEquals(Mark.PRESENT, n[0].mark)
-        assertTrue(AttendanceChanges.marks(snap, snap, today).isEmpty())
+        assertTrue(AttendanceChanges.marks(snap, snap, today.toKotlinLocalDate()).isEmpty())
     }
 
     @Test fun onlyDropsToAWorseZoneAreReported() {

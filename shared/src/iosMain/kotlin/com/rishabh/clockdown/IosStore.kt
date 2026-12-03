@@ -76,6 +76,40 @@ object IosStore {
         get() = str("theme") ?: "system"
         set(v) = put("theme", v)
 
+    private fun flag(key: String) = d.objectForKey(key) == null || d.boolForKey(key) // all of these are on by default
+    private fun optInt(key: String) = if (d.objectForKey(key) == null) null else d.integerForKey(key).toInt()
+    private fun setOptInt(key: String, v: Int?) { if (v == null) d.removeObjectForKey(key) else d.setInteger(v.toLong(), key) }
+
+    var classAlarms: Boolean
+        get() = flag("classAlarms")
+        set(v) = d.setBool(v, "classAlarms")
+    /** The class default look (null = automatic), as on Android's Settings → Class timers. */
+    var classColor: Int?
+        get() = optInt("classColor")
+        set(v) = setOptInt("classColor", v)
+    var classProgress: Int?
+        get() = optInt("classProgress")
+        set(v) = setOptInt("classProgress", v)
+    /** The colour lines: green above, yellow from. */
+    var attGreen: Int
+        get() = optInt("attGreen") ?: 85
+        set(v) = d.setInteger(v.toLong(), "attGreen")
+    var attYellow: Int
+        get() = optInt("attYellow") ?: 75
+        set(v) = d.setInteger(v.toLong(), "attYellow")
+    var attNotifyMarks: Boolean
+        get() = flag("attNotifyMarks")
+        set(v) = d.setBool(v, "attNotifyMarks")
+    var attNotifyZone: Boolean
+        get() = flag("attNotifyZone")
+        set(v) = d.setBool(v, "attNotifyZone")
+    var attNotifyDontSkip: Boolean
+        get() = flag("attNotifyDontSkip")
+        set(v) = d.setBool(v, "attNotifyDontSkip")
+    var lmsReminders: Boolean
+        get() = flag("lmsReminders")
+        set(v) = d.setBool(v, "lmsReminders")
+
     fun signOut() {
         listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel").forEach { d.removeObjectForKey(it) }
         cookies = null; lmsCookie = null

@@ -20,6 +20,8 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         NSAlarmKitUsageDescription: Clockdown rings before your classes and timers, like an alarm clock.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.rishabh.clockdown.refresh]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rishabh.clockdown
