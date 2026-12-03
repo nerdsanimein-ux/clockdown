@@ -12,10 +12,13 @@ struct ClockdownAlarm: AlarmMetadata {}
 /// Loud alarms through AlarmKit (iOS 26): they ring like the Clock app, even on silent, with a Stop button.
 @available(iOS 26.0, *)
 final class AlarmKitScheduler: NSObject, AlarmScheduler {
-    func isAvailable() -> Bool { true }
+    /// False once alarms are turned off for Clockdown, so its reminders fall back to notifications instead of being lost.
+    func isAvailable() -> Bool { AlarmManager.shared.authorizationState != .denied }
 
     /// One fixed AlarmKit id per Clockdown reminder, so scheduling it again replaces it instead of ringing twice.
     private var ids: [String: UUID] = [:]
+    /// The one permission request every reminder waits for (asking once per reminder at the same time loses the prompt).
+    private var asking: Task<Void, Never>?
 
     func cancelAll() {
         for alarm in (try? AlarmManager.shared.alarms) ?? [] {
@@ -26,8 +29,13 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
     func schedule(id: String, title: String, epochSeconds: Double) {
         let uuid = ids[id] ?? UUID()
         ids[id] = uuid
+        if AlarmManager.shared.authorizationState == .notDetermined && asking == nil {
+            asking = Task { @MainActor in _ = try? await AlarmManager.shared.requestAuthorization() }
+        }
+        let ask = asking
         Task { @MainActor in
-            let auth = (try? await AlarmManager.shared.requestAuthorization()) ?? .notDetermined
+            await ask?.value
+            let auth = AlarmManager.shared.authorizationState
             guard auth == .authorized else { print("Clockdown alarms: not allowed (\(auth))"); return }
             try? AlarmManager.shared.cancel(id: uuid)
             let alert = AlarmPresentation.Alert(

@@ -83,7 +83,7 @@ fun IosSettings(
                         Text("Ring like an alarm", style = MaterialTheme.typography.titleMedium)
                         Text(
                             if (alarmKit) "Reminders ring like the Clock app, even on silent, until you stop them."
-                            else "Needs iOS 26. On this iPhone reminders are notifications.",
+                            else "Needs iOS 26, with alarms allowed for Clockdown in iPhone Settings. Until then reminders are notifications.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
