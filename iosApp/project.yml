@@ -33,5 +33,7 @@ targets:
       - name: Build the shared Kotlin framework
         script: |
           cd "$SRCROOT/.."
+          # Xcode doesn't pass the Terminal's settings on: find a Java 17+ itself (a JDK in ~/Library/Java/JavaVirtualMachines counts).
+          export JAVA_HOME="$(/usr/libexec/java_home -v 17+ 2>/dev/null || echo "$JAVA_HOME")"
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
         basedOnDependencyAnalysis: false
