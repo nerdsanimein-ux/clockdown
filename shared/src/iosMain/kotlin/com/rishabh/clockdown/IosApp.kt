@@ -20,11 +20,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.rishabh.clockdown.ui.theme.ThemeMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import platform.Foundation.NSDate
 import platform.WebKit.WKWebsiteDataStore
@@ -55,6 +57,8 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     var editing by remember { mutableStateOf<Event?>(null) }
     var lmsPage by remember { mutableStateOf<String?>(null) }
     val ua = { IosStore.userAgent ?: IosAmizone.FALLBACK_UA }
+    // Ticks so countdowns move and past timers drop off while the app is open (as on Android).
+    val now by produceState(nowMillis()) { while (true) { delay(15_000); value = nowMillis() } }
 
     fun reload() {
         events = IosStore.events(); attendance = IosStore.attendance(); holidays = IosStore.holidays(); lms = IosLms.load()
@@ -116,7 +120,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                             )
                             3 -> CommunityTab()
                             else -> HomeScreen(
-                                events = events, now = nowMillis(), connected = connected, syncing = syncing, updateReady = false,
+                                events = events, now = now, connected = connected, syncing = syncing, updateReady = false,
                                 expired = connected && expired, unconfirmedSince = if (connected && (expired || failed)) lastSync else null,
                                 onSignIn = { signIn = true },
                                 attendance = attendance, attFailure = attFailure, attSettings = attSettings, onAttendance = { tab = 1 },

@@ -14,6 +14,9 @@ struct ClockdownAlarm: AlarmMetadata {}
 final class AlarmKitScheduler: NSObject, AlarmScheduler {
     func isAvailable() -> Bool { true }
 
+    /// One fixed AlarmKit id per Clockdown reminder, so scheduling it again replaces it instead of ringing twice.
+    private var ids: [String: UUID] = [:]
+
     func cancelAll() {
         for alarm in (try? AlarmManager.shared.alarms) ?? [] {
             try? AlarmManager.shared.cancel(id: alarm.id)
@@ -21,8 +24,12 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
     }
 
     func schedule(id: String, title: String, epochSeconds: Double) {
-        Task {
-            guard (try? await AlarmManager.shared.requestAuthorization()) == .authorized else { return }
+        let uuid = ids[id] ?? UUID()
+        ids[id] = uuid
+        Task { @MainActor in
+            let auth = (try? await AlarmManager.shared.requestAuthorization()) ?? .notDetermined
+            guard auth == .authorized else { print("Clockdown alarms: not allowed (\(auth))"); return }
+            try? AlarmManager.shared.cancel(id: uuid)
             let alert = AlarmPresentation.Alert(
                 title: LocalizedStringResource(stringLiteral: title),
                 stopButton: AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle")
@@ -31,7 +38,8 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
             let config = AlarmManager.AlarmConfiguration<ClockdownAlarm>(
                 schedule: .fixed(Date(timeIntervalSince1970: epochSeconds)), attributes: attributes
             )
-            _ = try? await AlarmManager.shared.schedule(id: UUID(), configuration: config)
+            do { _ = try await AlarmManager.shared.schedule(id: uuid, configuration: config) }
+            catch { print("Clockdown alarms: couldn't set \(id): \(error)") }
         }
     }
 }
