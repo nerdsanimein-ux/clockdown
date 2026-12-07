@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +45,7 @@ import kotlinx.datetime.toInstant
  */
 @Composable
 fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
-    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 3)) }
+    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) } // no Community tab until it is built (Apple rejects "coming soon" placeholders)
     var events by remember { mutableStateOf(Demo.events()) }
     var editing by remember { mutableStateOf<Event?>(null) }
     var holidaysOpen by remember { mutableStateOf(false) }
@@ -67,7 +66,6 @@ fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
                                 Demo.lms(), connected = true, expired = false, failure = null, refreshing = false,
                                 onRefresh = {}, onReconnect = {}, onChanged = {}, openCmid = null, actions = DemoLmsActions,
                             )
-                            3 -> CommunityTab()
                             else -> HomeScreen(
                                 events = events, now = nowMillis(), connected = true, syncing = false, updateReady = false,
                                 expired = false, unconfirmedSince = null, onSignIn = {},
@@ -90,7 +88,6 @@ fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) }, label = { Text("Attendance") })
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("LMS") })
-                    NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
                 }
             }
             if (holidaysOpen) HolidaysScreen(Demo.holidays(), nowMillis()) { holidaysOpen = false }

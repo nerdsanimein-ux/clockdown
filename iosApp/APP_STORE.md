@@ -63,7 +63,7 @@ keywords. The description mentions Amizone, which is allowed because it says wha
 
 > Clockdown is for students of Amity University. It signs in to Amizone, the university's student portal, on Amizone's own page (shown in a web view), with the student's own login, and reads only that student's timetable, attendance and LMS data. Amizone accounts are issued only to enrolled students, so we can't give you one.
 >
-> To see every screen with made-up data: tap "Sign in to Amizone" on Home, then "See a demo" at the top right (it's also under Settings > Amizone). The demo shows the Home, Attendance, LMS and Community tabs and lets you add timers. "Exit demo" returns to the app.
+> To see every screen with made-up data: tap "Sign in to Amizone" on Home, then "See a demo" at the top right (it's also under Settings > Amizone). The demo shows the Home, Attendance and LMS tabs and lets you add timers. "Exit demo" returns to the app.
 >
 > Alarms: with "Ring like an alarm" on (Settings > Class alarms), reminders use AlarmKit so they ring like the Clock app. "Test: ring in 1 minute" in the same section shows it working.
 >
