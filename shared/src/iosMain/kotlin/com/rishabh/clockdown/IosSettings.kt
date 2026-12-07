@@ -57,7 +57,7 @@ import platform.Foundation.NSBundle
 /** The iPhone's own Settings: the same choices as Android's, minus the ones that are Android-only (battery, widgets for now). */
 @Composable
 fun IosSettings(
-    signedIn: Boolean, lastSync: Long, onSignIn: () -> Unit, onSignOut: () -> Unit, onChanged: () -> Unit, onBack: () -> Unit,
+    signedIn: Boolean, lastSync: Long, onSignIn: () -> Unit, onSignOut: () -> Unit, onChanged: () -> Unit, onBack: () -> Unit, onDemo: () -> Unit,
 ) {
     var loud by remember { mutableStateOf(IosStore.loudAlarms) }
     var target by remember { mutableIntStateOf(IosStore.attTarget) }
@@ -81,7 +81,10 @@ fun IosSettings(
                     if (signedIn) "Signed in." + (if (lastSync > 0) " Timetable read ${updatedText(lastSync)}." else "") else "Not signed in. Your own timers still work.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (signedIn) OutlinedButton(onClick = onSignOut) { Text("Sign out of Amizone") } else Button(onClick = onSignIn) { Text("Sign in to Amizone") }
+                if (signedIn) OutlinedButton(onClick = onSignOut) { Text("Sign out of Amizone") } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onSignIn) { Text("Sign in to Amizone") }
+                    OutlinedButton(onClick = onDemo) { Text("See a demo") }
+                }
                 if (hasLogin) {
                     Note("Your login is saved on this iPhone (Keychain), so signing in again is one tap.")
                     OutlinedButton(onClick = { IosStore.forgetLogin(); hasLogin = false }) { Text("Forget saved login") }
@@ -203,7 +206,11 @@ fun IosSettings(
                 }
                 Note("Attendance is refreshed when you open the app, when you pull down on the Attendance tab, and now and then in the background when iOS allows it. It stays on this iPhone.")
             }
-            Text("Clockdown for iPhone · test build", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "Clockdown ${NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") ?: ""}. Not affiliated with Amity University: " +
+                    "Clockdown signs in to Amizone with your own login, and your data stays on this iPhone.",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }

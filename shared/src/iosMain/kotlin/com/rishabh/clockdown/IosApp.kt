@@ -60,6 +60,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     var editing by remember { mutableStateOf<Event?>(null) }
     var lmsPage by remember { mutableStateOf<String?>(null) }
     var holidaysOpen by remember { mutableStateOf(false) }
+    var demo by remember { mutableStateOf(false) } // "See a demo": made-up data, for App Store review and the curious
     var lmsOpen by remember { mutableStateOf<Int?>(null) } // an assignment a notification asked for
     var lmsKey by remember { mutableIntStateOf(0) } // bumped to open the LMS tab afresh on it
     val ua = { IosStore.userAgent ?: IosAmizone.FALLBACK_UA }
@@ -112,6 +113,8 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
             else -> tab = 0
         }
     }
+
+    if (demo) { DemoApp(onExit = { demo = false }); return }
 
     val connected = cookies != null
     val attSettings = AttSettings(target, green, yellow)
@@ -180,6 +183,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                 },
                 onChanged = ::reload,
                 onBack = { settings = false; reload() },
+                onDemo = { settings = false; demo = true },
             )
 
             if (holidaysOpen) HolidaysScreen(holidays, lastSync) { holidaysOpen = false }
@@ -192,6 +196,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                     signIn = false; reload(); sync()
                 },
                 onClose = { signIn = false },
+                onDemo = { signIn = false; demo = true },
             )
         }
     }

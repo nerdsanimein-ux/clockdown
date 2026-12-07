@@ -14,6 +14,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +97,7 @@ private suspend fun WKWebView.state(): PageState? = try {
  * (Amizone's page checks for a real touch). At most once per screen; if Amizone says the details are wrong they are forgotten.
  */
 @Composable
-fun IosSignIn(onSignedIn: (cookies: String, userAgent: String) -> Unit, onClose: () -> Unit) {
+fun IosSignIn(onSignedIn: (cookies: String, userAgent: String) -> Unit, onClose: () -> Unit, onDemo: () -> Unit) {
     val saved = remember { IosStore.loginId?.let { id -> IosStore.loginPassword?.let { id to it } } }
     var note by remember {
         mutableStateOf(if (saved != null) "Your saved login is filled in. Complete the captcha if it asks, then touch the page to sign in." else "Sign in as you do on Amizone's website. Clockdown keeps you signed in after that.")
@@ -157,6 +158,7 @@ fun IosSignIn(onSignedIn: (cookies: String, userAgent: String) -> Unit, onClose:
             TopAppBar(
                 title = { Text("Sign in to Amizone", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") } },
+                actions = { TextButton(onClick = onDemo) { Text("See a demo") } },
             )
         },
     ) { padding ->

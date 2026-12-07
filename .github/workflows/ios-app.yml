@@ -36,10 +36,15 @@ jobs:
           ls build/ios/Build/Products/Debug-iphonesimulator/
       - name: Run in the iPhone simulator and screenshot each tab
         run: |
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          # The largest iPhone (a "Pro Max", 6.9"): its screenshots are the size App Store Connect asks for.
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=[x for k,v in json.load(sys.stdin)['devices'].items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          print(next((x for x in d if 'Pro Max' in x['name']), d[0])['udid'])")
           echo "Simulator: $DEVICE"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
           xcrun simctl install "$DEVICE" build/ios/Build/Products/Debug-iphonesimulator/Clockdown.app
           mkdir -p shots
           shot() { # name, then the app's launch arguments

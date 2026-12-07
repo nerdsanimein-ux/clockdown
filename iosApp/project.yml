@@ -18,6 +18,7 @@ targets:
         CFBundleVersion: "1"
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false # only Apple's own HTTPS, so no export paperwork
         NSAlarmKitUsageDescription: Clockdown rings before your classes and timers, like an alarm clock.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [fetch]

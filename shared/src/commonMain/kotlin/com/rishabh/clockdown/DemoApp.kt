@@ -4,7 +4,10 @@ package com.rishabh.clockdown
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
@@ -16,6 +19,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,7 +27,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.rishabh.clockdown.ui.theme.ThemeMode
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -35,13 +41,15 @@ import kotlinx.datetime.toInstant
 
 /**
  * The app with made-up data and nothing signed in: every tab works, and timers can be added in memory. It is what the
- * iPhone app shows until its own storage and Amizone sign-in exist, and later a demo for App Store review (no Amizone login).
+ * iPhone app's demo: for App Store review (reviewers have no Amizone login) and for anyone who wants a look before signing in.
+ * With [onExit], a bar above the tabs says it's made-up data and leads back out.
  */
 @Composable
-fun DemoApp(startTab: Int = 0) {
+fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
     var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 3)) }
     var events by remember { mutableStateOf(Demo.events()) }
     var editing by remember { mutableStateOf<Event?>(null) }
+    var holidaysOpen by remember { mutableStateOf(false) }
     val attendance = remember { Demo.attendance() }
     val settings = remember { AttSettings(75, 85, 75) }
 
@@ -64,12 +72,18 @@ fun DemoApp(startTab: Int = 0) {
                                 events = events, now = nowMillis(), connected = true, syncing = false, updateReady = false,
                                 expired = false, unconfirmedSince = null, onSignIn = {},
                                 attendance = attendance, attFailure = null, attSettings = settings, onAttendance = { tab = 1 },
-                                holidays = Demo.holidays(), onHolidays = {},
+                                holidays = Demo.holidays(), onHolidays = { holidaysOpen = true },
                                 onSync = {}, onSettings = {}, onAddWidget = null,
                                 onNew = { editing = Event(name = "", startMillis = nowMillis() + 2 * 3_600_000L) },
                                 onEdit = { editing = it }, onTheme = { ThemeMode.show(it) },
                             )
                         }
+                    }
+                }
+                if (onExit != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Demo: made-up classes, attendance and LMS", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        TextButton(onClick = onExit) { Text("Exit demo") }
                     }
                 }
                 NavigationBar {
@@ -79,6 +93,7 @@ fun DemoApp(startTab: Int = 0) {
                     NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
                 }
             }
+            if (holidaysOpen) HolidaysScreen(Demo.holidays(), nowMillis()) { holidaysOpen = false }
             editing?.let { e ->
                 EditScreen(
                     event = e,
