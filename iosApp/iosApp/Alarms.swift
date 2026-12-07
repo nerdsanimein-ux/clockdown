@@ -20,6 +20,13 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
     private var ids: [String: UUID] = [:]
     /// The one permission request every reminder waits for (asking once per reminder at the same time loses the prompt).
     private var asking: Task<Void, Never>?
+    /** How the last scheduling went, shown by Settings' "Test alarm". */
+    private var last = "No alarm set yet."
+
+    func status() -> String {
+        let waiting = (try? AlarmManager.shared.alarms.count).map(String.init) ?? "unknown"
+        return "Permission: \(AlarmManager.shared.authorizationState). Alarms waiting: \(waiting). \(last)"
+    }
 
     func cancelAll() {
         for alarm in (try? AlarmManager.shared.alarms) ?? [] {
@@ -37,7 +44,7 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
         Task { @MainActor in
             await ask?.value
             let auth = AlarmManager.shared.authorizationState
-            guard auth == .authorized else { print("Clockdown alarms: not allowed (\(auth))"); return }
+            guard auth == .authorized else { self.last = "Not allowed (\(auth))."; print("Clockdown alarms: not allowed (\(auth))"); return }
             try? AlarmManager.shared.cancel(id: uuid)
             let alert = AlarmPresentation.Alert(
                 title: LocalizedStringResource(stringLiteral: title),
@@ -47,8 +54,13 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
             let config = AlarmManager.AlarmConfiguration<ClockdownAlarm>(
                 schedule: .fixed(Date(timeIntervalSince1970: epochSeconds)), attributes: attributes, sound: .named(sound)
             )
-            do { _ = try await AlarmManager.shared.schedule(id: uuid, configuration: config) }
-            catch { print("Clockdown alarms: couldn't set \(id): \(error)") }
+            do {
+                _ = try await AlarmManager.shared.schedule(id: uuid, configuration: config)
+                self.last = "Set \(id) for \(Date(timeIntervalSince1970: epochSeconds).formatted(date: .omitted, time: .standard))."
+            } catch {
+                self.last = "Couldn't set \(id): \(error)"
+                print("Clockdown alarms: couldn't set \(id): \(error)")
+            }
         }
     }
 }

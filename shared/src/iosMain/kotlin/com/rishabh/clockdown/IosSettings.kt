@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rishabh.clockdown.ui.theme.ThemeMode
+import kotlinx.coroutines.delay
 import platform.AVFAudio.AVAudioPlayer
 import platform.Foundation.NSBundle
 
@@ -140,6 +142,15 @@ fun IosSettings(
                     else "Needs iOS 26, with alarms allowed for Clockdown in iPhone Settings. Until then reminders are notifications.",
                     loud && alarmKit, enabled = alarmKit,
                 ) { loud = it; IosStore.loudAlarms = it; onChanged() }
+                IosAlarms.scheduler?.let { s ->
+                    var status by remember { mutableStateOf(s.status()) }
+                    var tested by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(tested) { if (tested > 0) { delay(2_000); status = s.status() } }
+                    OutlinedButton(onClick = {
+                        s.schedule("test", "Clockdown test alarm", (nowMillis() + 60_000) / 1000.0, IosStore.alertSoundFile); tested++
+                    }) { Text("Test: ring in 1 minute") }
+                    Note(status)
+                }
             }
             Group("Alert sound") {
                 var sound by remember { mutableStateOf(IosStore.alertSound) }

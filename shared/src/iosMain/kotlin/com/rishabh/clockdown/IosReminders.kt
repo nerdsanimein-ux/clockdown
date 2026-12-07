@@ -27,6 +27,8 @@ interface AlarmScheduler {
     fun cancelAll()
     /** [sound] is a sound file in the app ("alarm_chime.wav"). */
     fun schedule(id: String, title: String, epochSeconds: Double, sound: String)
+    /** For Settings' "Test alarm": the permission, how many alarms are waiting, and how the last one went. */
+    fun status(): String
 }
 
 object IosAlarms {
