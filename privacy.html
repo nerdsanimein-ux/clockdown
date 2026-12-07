@@ -20,12 +20,13 @@
 <body>
 <main>
 <h1>Clockdown Privacy Policy</h1>
-<p class="muted">Effective 5 November 2026 · App: Clockdown (com.rishabh.clockdown) · Developer: ELOCENT</p>
+<p class="muted">Effective 7 December 2026 · App: Clockdown for Android (com.rishabh.clockdown) and iPhone · Developer: ELOCENT</p>
 
 <div class="card">
   <strong>In short:</strong> your Amizone login, timetable, attendance and LMS data stay on your phone. Clockdown has no
   account of its own, shows no ads, and never sells or shares your data. The only things that leave your phone for the
-  developer are optional crash reports and an optional anonymous version count, and you can switch both off in Settings.
+  developer are optional crash reports and an optional anonymous version count on Android, and you can switch both off in
+  Settings. On iPhone, nothing leaves your phone for the developer at all.
 </div>
 
 <h2>Who we are</h2>
@@ -42,6 +43,18 @@ your own login, and only to show you your own data.</p>
       (AES-256, with a key held in Android's Keystore), so the sign-in page can be filled in for you next time.</li>
   <li>They are sent only to Amizone (s.amizone.net), never to the developer or anyone else.</li>
   <li>You can delete them at any time with <strong>Settings → Forget saved login</strong>, or by uninstalling the app.</li>
+</ul>
+
+<h2>On iPhone</h2>
+<p>The iPhone app works the same way, with these differences:</p>
+<ul>
+  <li>Your Amizone ID, password and sessions are kept in the iPhone's <strong>Keychain</strong>; other data is kept in the
+      app's own storage on your iPhone.</li>
+  <li>The iPhone app sends <strong>no crash reports and no version count</strong>: nothing goes to the developer.</li>
+  <li>Reminders and alarms are set on your iPhone with Apple's notifications and alarms (AlarmKit).</li>
+  <li>When iOS allows it, background refresh reads your attendance from Amizone, so attendance alerts can arrive without
+      opening the app.</li>
+  <li>Course files you open are kept in the app's own storage until you sign out.</li>
 </ul>
 
 <h2>Data Clockdown reads for you</h2>
@@ -72,7 +85,7 @@ The number is not tied to you, your phone or your Amizone account. Turn it off i
 
 <h2>Other services the app talks to</h2>
 <ul>
-  <li><strong>Google Play</strong>, to install and update the app (covered by Google's privacy policy).</li>
+  <li><strong>Google Play</strong> or Apple's <strong>App Store</strong>, to install and update the app (covered by their own privacy policies).</li>
   <li><strong>YouTube</strong> and other websites, only when you open a video or link your teacher added to a course.</li>
   <li>Copies of the app downloaded from GitHub (outside Google Play) also check GitHub for new versions.</li>
 </ul>
