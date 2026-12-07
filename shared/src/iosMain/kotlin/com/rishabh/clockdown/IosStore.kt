@@ -106,6 +106,11 @@ object IosStore {
     var attNotifyDontSkip: Boolean
         get() = flag("attNotifyDontSkip")
         set(v) = d.setBool(v, "attNotifyDontSkip")
+    /** The class and timer alert sound, as on Android: chime, bell, pulse, marimba or rise. */
+    var alertSound: String
+        get() = str("alertSound")?.takeIf { it in ALERT_SOUNDS } ?: "chime"
+        set(v) = put("alertSound", v)
+    val alertSoundFile get() = "alarm_$alertSound.wav"
     var lmsReminders: Boolean
         get() = flag("lmsReminders")
         set(v) = d.setBool(v, "lmsReminders")
@@ -192,3 +197,6 @@ object IosStore {
     fun saveHolidays(list: List<Holiday>) =
         put("holidays", buildJsonArray { list.forEach { h -> add(buildJsonObject { put("d", h.date.toString()); put("n", h.name) }) } }.toString())
 }
+
+/** The alert sounds (files iosApp/iosApp/Sounds/alarm_<id>.wav, the same sounds as Android's res/raw). */
+val ALERT_SOUNDS = listOf("chime", "bell", "pulse", "marimba", "rise")

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package com.rishabh.clockdown
 
@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -27,12 +28,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rishabh.clockdown.ui.theme.ThemeMode
+import platform.AVFAudio.AVAudioPlayer
+import platform.Foundation.NSBundle
 
 /** The iPhone's own Settings: the same choices as Android's, minus the ones that are Android-only (battery, widgets for now). */
 @Composable
@@ -136,6 +141,19 @@ fun IosSettings(
                     loud && alarmKit, enabled = alarmKit,
                 ) { loud = it; IosStore.loudAlarms = it; onChanged() }
             }
+            Group("Alert sound") {
+                var sound by remember { mutableStateOf(IosStore.alertSound) }
+                DisposableEffect(Unit) { onDispose { SoundPreview.stop() } }
+                Note("Class and timer reminders play this sound. On silent, iPhone shows the notification without it; \"Ring like an alarm\" rings even on silent.")
+                ALERT_SOUNDS.forEach { id ->
+                    val pick = { sound = id; IosStore.alertSound = id; SoundPreview.play(id); onChanged() }
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = pick), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(sound == id, pick)
+                        Text(id.replaceFirstChar { it.uppercase() }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = { SoundPreview.play(id) }) { Icon(Icons.Filled.PlayArrow, contentDescription = "Play ${id.replaceFirstChar { it.uppercase() }}") }
+                    }
+                }
+            }
             Group("Attendance") {
                 var green by remember { mutableStateOf(IosStore.attGreen.toString()) }
                 var yellow by remember { mutableStateOf(IosStore.attYellow.toString()) }
@@ -201,4 +219,17 @@ private fun Switched(title: String, note: String?, checked: Boolean, enabled: Bo
         }
         Switch(checked, onChange, enabled = enabled)
     }
+}
+
+/** Plays an alert sound once, for choosing one in Settings. */
+private object SoundPreview {
+    private var player: AVAudioPlayer? = null // kept, or it stops as soon as it's collected
+
+    fun play(id: String) {
+        stop()
+        val url = NSBundle.mainBundle.URLForResource("alarm_$id", withExtension = "wav") ?: return
+        player = AVAudioPlayer(contentsOfURL = url, error = null).also { it.play() }
+    }
+
+    fun stop() { player?.stop(); player = null }
 }

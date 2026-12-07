@@ -20,7 +20,8 @@ import platform.UserNotifications.UNUserNotificationCenter
 interface AlarmScheduler {
     fun isAvailable(): Boolean
     fun cancelAll()
-    fun schedule(id: String, title: String, epochSeconds: Double)
+    /** [sound] is a sound file in the app ("alarm_chime.wav"). */
+    fun schedule(id: String, title: String, epochSeconds: Double, sound: String)
 }
 
 object IosAlarms {
@@ -40,14 +41,15 @@ object IosReminders {
 
     fun askPermission() = center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { _, _ -> }
 
-    private class Note(val id: String, val title: String, val body: String, val at: Long)
+    /** [alert]: a class or timer reminder, which plays the chosen alert sound (the rest use the standard one). */
+    private class Note(val id: String, val title: String, val body: String, val at: Long, val alert: Boolean = false)
 
     /** [at] null = show it now. */
-    private fun post(id: String, title: String, body: String, at: Long?, now: Long) {
+    private fun post(id: String, title: String, body: String, at: Long?, now: Long, alert: Boolean = false) {
         val content = UNMutableNotificationContent()
         content.setTitle(title)
         content.setBody(body)
-        content.setSound(UNNotificationSound.defaultSound())
+        content.setSound(if (alert) UNNotificationSound.soundNamed(IosStore.alertSoundFile) else UNNotificationSound.defaultSound())
         val trigger = at?.let { UNTimeIntervalNotificationTrigger.triggerWithTimeInterval((it - now) / 1000.0, repeats = false) }
         center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(id, content, trigger)) { _ -> }
     }
@@ -73,11 +75,11 @@ object IosReminders {
             val lead = if (e.source == AMIZONE) (if (IosStore.classAlarms) IosStore.classMinutes else 0) else e.alarmMinutes
             val before = e.startMillis - lead * 60_000L
             if (lead > 0 && before > now + 5_000) {
-                if (alarms != null && rings < 30) { alarms.schedule("e${e.id}", e.title(), before / 1000.0); rings++ }
-                else notes += Note("b${e.id}", e.title(), "Starting in $lead min$room", before)
+                if (alarms != null && rings < 30) { alarms.schedule("e${e.id}", e.title(), before / 1000.0, IosStore.alertSoundFile); rings++ }
+                else notes += Note("b${e.id}", e.title(), "Starting in $lead min$room", before, alert = true)
                 if (e.source == AMIZONE) dontSkip(e, att)?.let { notes += Note("d${e.id}", "Don't skip: ${e.title()}", it, before) }
             }
-            notes += Note("s${e.id}", e.title(), "Starting now$room", e.startMillis)
+            notes += Note("s${e.id}", e.title(), "Starting now$room", e.startMillis, alert = true)
         }
         val lms = if (IosStore.lmsReminders && IosStore.cookies != null) IosLms.load() else null
         for (a in lms?.assigns.orEmpty().filter { it.pending }) {
@@ -87,7 +89,7 @@ object IosReminders {
             notes += Note("l${a.cmid}-24", "$what tomorrow at ${shortTimeText(due)}", body, due - 24 * HOUR)
             notes += Note("l${a.cmid}-3", "$what in 3 hours", body, due - 3 * HOUR)
         }
-        notes.filter { it.at > now + 5_000 }.sortedBy { it.at }.take(60).forEach { post(it.id, it.title, it.body, it.at, now) }
+        notes.filter { it.at > now + 5_000 }.sortedBy { it.at }.take(60).forEach { post(it.id, it.title, it.body, it.at, now, it.alert) }
     }
 
     /** "Marked present in …" and "dropped to yellow" after a sync, as on Android. */

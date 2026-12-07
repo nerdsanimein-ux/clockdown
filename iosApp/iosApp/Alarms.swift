@@ -4,6 +4,7 @@ import Shared
 
 #if canImport(AlarmKit)
 import AlarmKit
+import ActivityKit
 
 /// What a Clockdown alarm carries (nothing extra: the title says it all).
 @available(iOS 26.0, *)
@@ -26,7 +27,7 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
         }
     }
 
-    func schedule(id: String, title: String, epochSeconds: Double) {
+    func schedule(id: String, title: String, epochSeconds: Double, sound: String) {
         let uuid = ids[id] ?? UUID()
         ids[id] = uuid
         if AlarmManager.shared.authorizationState == .notDetermined && asking == nil {
@@ -44,7 +45,7 @@ final class AlarmKitScheduler: NSObject, AlarmScheduler {
             )
             let attributes = AlarmAttributes<ClockdownAlarm>(presentation: AlarmPresentation(alert: alert), tintColor: .indigo)
             let config = AlarmManager.AlarmConfiguration<ClockdownAlarm>(
-                schedule: .fixed(Date(timeIntervalSince1970: epochSeconds)), attributes: attributes
+                schedule: .fixed(Date(timeIntervalSince1970: epochSeconds)), attributes: attributes, sound: .named(sound)
             )
             do { _ = try await AlarmManager.shared.schedule(id: uuid, configuration: config) }
             catch { print("Clockdown alarms: couldn't set \(id): \(error)") }
