@@ -50,7 +50,7 @@ jobs:
           shot() { # name, then the app's launch arguments
             name=$1; shift
             xcrun simctl terminate "$DEVICE" com.rishabh.clockdown || true
-            xcrun simctl launch "$DEVICE" com.rishabh.clockdown "$@"
+            SIMCTL_CHILD_TZ=Asia/Kolkata xcrun simctl launch "$DEVICE" com.rishabh.clockdown "$@" # Indian time, as students see it
             sleep 25
             xcrun simctl io "$DEVICE" screenshot "shots/$name.png"
           }
