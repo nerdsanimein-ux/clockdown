@@ -2,12 +2,17 @@
 
 package com.rishabh.clockdown
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.time.Clock
 import kotlinx.datetime.todayIn
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
 import platform.UserNotifications.UNMutableNotificationContent
+import platform.UserNotifications.UNNotificationAction
+import platform.UserNotifications.UNNotificationCategory
 import platform.UserNotifications.UNNotificationRequest
 import platform.UserNotifications.UNNotificationSound
 import platform.UserNotifications.UNTimeIntervalNotificationTrigger
@@ -39,14 +44,32 @@ object IosReminders {
     private const val HOUR = 3_600_000L
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
 
-    fun askPermission() = center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { _, _ -> }
+    private const val SNOOZE_MS = 5 * 60_000L
+
+    fun askPermission() {
+        center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge) { _, _ -> }
+        // Class and timer alerts carry "Snooze 5 min", as on Android (the Swift side handles the button: see snooze).
+        val snooze = UNNotificationAction.actionWithIdentifier("snooze", "Snooze 5 min", 0u)
+        center.setNotificationCategories(setOf(UNNotificationCategory.categoryWithIdentifier("alert", listOf(snooze), emptyList<String>(), 0u)))
+    }
+
+    /** "Snooze 5 min" on a class or timer alert: the same alert again in five minutes. Kept, so setting reminders again keeps it. */
+    fun snooze(title: String, body: String) {
+        val now = nowMillis()
+        val keep = IosStore.snoozes().filter { it.at > now } + IosStore.Snooze(title, body, now + SNOOZE_MS)
+        IosStore.saveSnoozes(keep)
+        post("z-$now", title, body, now + SNOOZE_MS, now, alert = true)
+    }
 
     /** [alert]: a class or timer reminder, which plays the chosen alert sound (the rest use the standard one). */
-    private class Note(val id: String, val title: String, val body: String, val at: Long, val alert: Boolean = false)
+    /** [open]: where tapping it goes ("att" Attendance, "lms:<cmid>" an assignment), see IosOpen. */
+    private class Note(val id: String, val title: String, val body: String, val at: Long, val alert: Boolean = false, val open: String? = null)
 
     /** [at] null = show it now. */
-    private fun post(id: String, title: String, body: String, at: Long?, now: Long, alert: Boolean = false) {
+    private fun post(id: String, title: String, body: String, at: Long?, now: Long, alert: Boolean = false, open: String? = null) {
         val content = UNMutableNotificationContent()
+        if (alert) content.setCategoryIdentifier("alert")
+        if (open != null) content.setUserInfo(mapOf<Any?, Any?>("open" to open))
         content.setTitle(title)
         content.setBody(body)
         content.setSound(if (alert) UNNotificationSound.soundNamed(IosStore.alertSoundFile) else UNNotificationSound.defaultSound())
@@ -77,7 +100,7 @@ object IosReminders {
             if (lead > 0 && before > now + 5_000) {
                 if (alarms != null && rings < 30) { alarms.schedule("e${e.id}", e.title(), before / 1000.0, IosStore.alertSoundFile); rings++ }
                 else notes += Note("b${e.id}", e.title(), "Starting in $lead min$room", before, alert = true)
-                if (e.source == AMIZONE) dontSkip(e, att)?.let { notes += Note("d${e.id}", "Don't skip: ${e.title()}", it, before) }
+                if (e.source == AMIZONE) dontSkip(e, att)?.let { notes += Note("d${e.id}", "Don't skip: ${e.title()}", it, before, open = "att") }
             }
             notes += Note("s${e.id}", e.title(), "Starting now$room", e.startMillis, alert = true)
         }
@@ -86,10 +109,11 @@ object IosReminders {
             val due = a.dueMs ?: continue
             val what = when (a.type) { "assign" -> "Assignment due"; "quiz" -> "Quiz closes"; else -> "Due" }
             val body = listOfNotNull(a.name, lms!!.courseOf(a)?.let { titleCase(it.shortName.ifBlank { it.name }) }).joinToString(" · ")
-            notes += Note("l${a.cmid}-24", "$what tomorrow at ${shortTimeText(due)}", body, due - 24 * HOUR)
-            notes += Note("l${a.cmid}-3", "$what in 3 hours", body, due - 3 * HOUR)
+            notes += Note("l${a.cmid}-24", "$what tomorrow at ${shortTimeText(due)}", body, due - 24 * HOUR, open = "lms:${a.cmid}")
+            notes += Note("l${a.cmid}-3", "$what in 3 hours", body, due - 3 * HOUR, open = "lms:${a.cmid}")
         }
-        notes.filter { it.at > now + 5_000 }.sortedBy { it.at }.take(60).forEach { post(it.id, it.title, it.body, it.at, now, it.alert) }
+        IosStore.snoozes().filter { it.at > now + 1_000 }.forEachIndexed { i, z -> notes += Note("z-$i", z.title, z.body, z.at, alert = true) }
+        notes.filter { it.at > now + 1_000 }.sortedBy { it.at }.take(60).forEach { post(it.id, it.title, it.body, it.at, now, it.alert, it.open) }
     }
 
     /** "Marked present in …" and "dropped to yellow" after a sync, as on Android. */
@@ -98,11 +122,17 @@ object IosReminders {
         val now = nowMillis()
         if (IosStore.attNotifyMarks) AttendanceChanges.marks(old, new, Clock.System.todayIn(AMIZONE_TZ)).take(4).forEach { n ->
             val what = when (n.mark) { Mark.PRESENT -> "present"; Mark.OD -> "present (OD)"; Mark.ABSENT -> "absent" }
-            post("m${n.course.code}", "Marked $what", "Marked $what in ${titleCase(n.course.name)}", null, now)
+            post("m${n.course.code}", "Marked $what", "Marked $what in ${titleCase(n.course.name)}", null, now, open = "att")
         }
         if (IosStore.attNotifyZone) AttendanceChanges.drops(old, new, IosStore.attGreen, IosStore.attYellow).forEach { n ->
             val z = if (n.to == Zone.RED) "red" else "yellow"
-            post("z${n.course.code}", "Attendance dropped to $z", "${titleCase(n.course.name)} dropped to $z (${AttMath.percent(n.course.attended, n.course.total)}%)", null, now)
+            post("z${n.course.code}", "Attendance dropped to $z", "${titleCase(n.course.name)} dropped to $z (${AttMath.percent(n.course.attended, n.course.total)}%)", null, now, open = "att")
         }
     }
+}
+
+/** Where a tapped notification wants to go: set by the Swift side, read (and cleared) by IosApp. */
+object IosOpen {
+    var target by mutableStateOf<String?>(null)
+    fun request(target: String) { this.target = target }
 }

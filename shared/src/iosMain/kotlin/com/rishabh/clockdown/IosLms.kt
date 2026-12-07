@@ -2,6 +2,42 @@
 
 package com.rishabh.clockdown
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSUserDomainMask
+import platform.Foundation.URLByAppendingPathComponent
+import platform.Foundation.lastPathComponent
+import platform.Foundation.stringByRemovingPercentEncoding
+import platform.Foundation.writeToURL
+import platform.QuickLook.QLPreviewController
+import platform.QuickLook.QLPreviewControllerDataSourceProtocol
+import platform.QuickLook.QLPreviewItemProtocol
+import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIViewController
+import platform.UIKit.popoverPresentationController
+import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
+import platform.WebKit.WKNavigationActionPolicy
+import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKUserScript
+import platform.WebKit.WKUserScriptInjectionTime
+import platform.darwin.NSObject
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -124,6 +160,9 @@ object IosLms {
         IosStore.lmsCookie = jar.joinToString("; ") { it.name + "=" + it.value }
         IosStore.lmsLabel = form.label
     }
+
+    /** A fresh LMS session (the old one died); false if it can't be had. */
+    suspend fun signOnAgain(ua: String): Boolean = try { signOn(ua); true } catch (e: IosLmsStop) { false }
 
     private fun enc(s: String) = buildString { s.forEach { c -> if (c.isLetterOrDigit() || c in "-._~") append(c) else c.toString().encodeToByteArray().forEach { b -> append("%" + (b.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')) } } }
 
@@ -313,52 +352,217 @@ object IosLms {
         })
     }.toString(), "lms")
 
-    fun clear() = d.removeObjectForKey("lms")
+    fun clear() { d.removeObjectForKey("lms"); IosFiles.clear() }
 }
 
-/** The LMS screens' phone actions on the iPhone. Moodle pages (and files, which the web view shows) open in [openWeb]. */
+/** The LMS screens' phone actions on the iPhone: Moodle pages open in [openWeb]; files are downloaded, then previewed or shared. */
 class IosLmsActions(private val ua: () -> String, private val openWeb: (String) -> Unit, private val onChanged: () -> Unit) : LmsActions {
     override fun open(path: String) { IosStore.lmsBase?.let { openWeb("$it/$path") } }
     override fun openInBrowser(path: String) = openUrl("https://s.amizone.net/Home")
-    override fun openUrl(url: String) { UIApplication.sharedApplication.openURL(NSURL(string = url), emptyMap<Any?, Any?>(), null) }
-    override suspend fun fetchFile(item: LmsItem): LmsFile? = null // the in-app Moodle view shows files itself
-    override fun viewFile(f: LmsFile) = false
-    override fun shareFile(f: LmsFile) {}
+    override fun openUrl(url: String) { NSURL.URLWithString(url)?.let { UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any?>(), null) } }
+    override suspend fun fetchFile(item: LmsItem): LmsFile? = IosFiles.fetch(ua(), item)
+    override fun viewFile(f: LmsFile) = IosFiles.preview(f.handle as NSURL)
+    override fun shareFile(f: LmsFile) = IosFiles.share(f.handle as NSURL)
     override fun toast(text: String) {}
     override fun openStore(appId: String) {}
     override suspend fun leaderboard(courseId: Int) = IosLms.leaderboard(ua(), courseId)
     override suspend fun refreshAssign(cmid: Int) = IosLms.refreshAssign(ua(), cmid).also { onChanged() }
 }
 
-/** A Moodle page inside the app, signed in with the LMS session (its cookies are handed to the web view first). */
+/**
+ * Course files on the iPhone, as Android's LmsFiles: downloaded with the LMS session into the app's caches (one folder per
+ * file), then shown with Quick Look or handed to the share sheet. Only ever from the LMS's own https host.
+ */
+object IosFiles {
+    private val fm get() = NSFileManager.defaultManager
+    private fun root(): NSURL? = (fm.URLsForDirectory(NSCachesDirectory, NSUserDomainMask).firstOrNull() as? NSURL)?.URLByAppendingPathComponent("lms")
+    private fun dir(cmid: Int) = root()?.URLByAppendingPathComponent(cmid.toString())
+
+    private fun cached(cmid: Int): NSURL? {
+        val d = dir(cmid) ?: return null
+        val names = fm.contentsOfDirectoryAtPath(d.path ?: return null, null).orEmpty().filterIsInstance<String>()
+        return names.firstOrNull()?.let { d.URLByAppendingPathComponent(it) }
+    }
+
+    /** Signing out forgets the files too. */
+    fun clear() { root()?.let { fm.removeItemAtURL(it, null) } }
+
+    private fun safeName(raw: String?, fallback: String): String {
+        val n = (raw ?: "").substringAfterLast('/').substringAfterLast('\\').replace(Regex("[\\u0000-\\u001F<>:\"|?*]"), "_").trim().trim('.')
+        return n.take(120).ifBlank { fallback }
+    }
+
+    private fun nameFromDisposition(h: String?): String? {
+        if (h == null) return null
+        Regex("filename\\*\\s*=\\s*[^']*'[^']*'([^;]+)", RegexOption.IGNORE_CASE).find(h)?.let { return (it.groupValues[1].trim() as NSString).stringByRemovingPercentEncoding() }
+        return Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(h)?.groupValues?.get(1)?.trim()
+    }
+
+    private class Got(val url: NSURL?, val type: String, val disposition: String?, val data: NSData?)
+
+    private suspend fun get(url: String, cookie: String?, ua: String): Got? = suspendCancellableCoroutine { cont ->
+        val req = NSMutableURLRequest(uRL = NSURL(string = url))
+        req.HTTPShouldHandleCookies = false
+        req.setValue(ua, forHTTPHeaderField = "User-Agent")
+        if (cookie != null) req.setValue(cookie, forHTTPHeaderField = "Cookie")
+        val task = NSURLSession.sharedSession.dataTaskWithRequest(req) { data, response, error ->
+            val http = response as? NSHTTPURLResponse
+            val got = if (error != null || http == null || http.statusCode !in 200L..299L) null
+            else Got(http.URL, (http.valueForHTTPHeaderField("Content-Type") ?: ""), http.valueForHTTPHeaderField("Content-Disposition"), data)
+            if (cont.isActive) cont.resume(got)
+        }
+        task.resume()
+        cont.invokeOnCancellation { task.cancel() }
+    }
+
+    /** The file, or null when only Moodle's own page can show it (the screen then opens that page). */
+    suspend fun fetch(ua: String, item: LmsItem): LmsFile? {
+        cached(item.cmid)?.let { return LmsFile(it.lastPathComponent ?: "file", it) }
+        val base = IosStore.lmsBase ?: return null
+        val host = NSURL(string = base).host
+        var url = "$base/${item.path}"
+        var reSigned = false
+        repeat(4) {
+            val r = get(url, IosStore.lmsCookie, ua) ?: return null
+            val at = r.url ?: return null
+            if (at.scheme != "https" || at.host != host) return null // redirected off the LMS: never follow
+            if (at.path.orEmpty().contains("/login/")) { // the session died: sign on again, once
+                if (reSigned || !IosLms.signOnAgain(ua)) return null
+                reSigned = true; url = "${IosStore.lmsBase}/${item.path}"; return@repeat
+            }
+            if (r.type.startsWith("text/html", ignoreCase = true)) {
+                // The file shown inside a Moodle page: find its real address; with none, only the Moodle page can show it.
+                val html = r.data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding)?.toString() }.orEmpty()
+                val link = Regex("(?:href|data|src)=\"([^\"]*pluginfile\\.php[^\"]*)\"").find(html)?.groupValues?.get(1)?.let { LmsParse.decode(it) } ?: return null
+                url = NSURL.URLWithString(link, relativeToURL = at)?.absoluteString ?: return null
+                return@repeat
+            }
+            val name = safeName(nameFromDisposition(r.disposition) ?: at.lastPathComponent, "file-${item.cmid}")
+            val d = dir(item.cmid) ?: return null
+            fm.createDirectoryAtURL(d, withIntermediateDirectories = true, attributes = null, error = null)
+            val file = d.URLByAppendingPathComponent(name) ?: return null
+            return if (r.data?.writeToURL(file, atomically = true) == true) LmsFile(name, file) else null
+        }
+        return null
+    }
+
+    private fun top(): UIViewController? {
+        var vc = UIApplication.sharedApplication.keyWindow?.rootViewController
+        while (vc?.presentedViewController != null) vc = vc.presentedViewController
+        return vc
+    }
+
+    private var source: PreviewSource? = null // Quick Look keeps only a weak reference
+
+    private class PreviewSource(val file: NSURL) : NSObject(), QLPreviewControllerDataSourceProtocol {
+        override fun numberOfPreviewItemsInPreviewController(controller: QLPreviewController): Long = 1
+        override fun previewController(controller: QLPreviewController, previewItemAtIndex: Long): QLPreviewItemProtocol = file as QLPreviewItemProtocol
+    }
+
+    /** Quick Look shows PDFs, Word, PowerPoint, Excel, images and more. False when it can't show this one. */
+    fun preview(file: NSURL): Boolean {
+        if (!QLPreviewController.canPreviewItem(file as QLPreviewItemProtocol)) return false
+        val vc = top() ?: return false
+        val ql = QLPreviewController()
+        source = PreviewSource(file).also { ql.dataSource = it }
+        vc.presentViewController(ql, animated = true, completion = null)
+        return true
+    }
+
+    fun share(file: NSURL) {
+        val vc = top() ?: return
+        val sheet = UIActivityViewController(activityItems = listOf(file), applicationActivities = null)
+        sheet.popoverPresentationController?.sourceView = vc.view
+        vc.presentViewController(sheet, animated = true, completion = null)
+    }
+}
+
+/**
+ * A Moodle page inside the app, signed in with the LMS session (its cookies are handed to the web view first). As on Android:
+ * Moodle's own top bar, footer and chat bubble are hidden (LmsStyle), other websites open in Safari, and a quiz page that
+ * hangs after sending answers offers the quiz's own page, which shows whether it was submitted.
+ */
 @Composable
 fun IosLmsWeb(url: String, onClose: () -> Unit) {
     PlatformBack(onBack = onClose)
+    var stuckQuiz by remember { mutableStateOf<String?>(null) } // the quiz page to check, once a send has hung
+    var web by remember { mutableStateOf<WKWebView?>(null) }
+    val nav = remember { LmsWebNav { stuckQuiz = it } }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("LMS", style = MaterialTheme.typography.titleLarge) },
             navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") } },
         )
     }) { padding ->
-        UIKitView(
-            factory = {
-                val web = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = WKWebViewConfiguration())
-                val host = NSURL(string = url).host.orEmpty()
-                val cookies = IosStore.lmsCookie.orEmpty().split(";").map { it.trim() }.filter { "=" in it }.mapNotNull { kv ->
-                    NSHTTPCookie.cookieWithProperties(mapOf<Any?, Any?>(
-                        NSHTTPCookieName to kv.substringBefore("="), NSHTTPCookieValue to kv.substringAfter("="),
-                        NSHTTPCookieDomain to host, NSHTTPCookiePath to "/", NSHTTPCookieSecure to "TRUE",
-                    ))
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            UIKitView(
+                factory = {
+                    val config = WKWebViewConfiguration()
+                    listOf(WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart, WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentEnd).forEach {
+                        config.userContentController.addUserScript(WKUserScript(source = LmsStyle.inject, injectionTime = it, forMainFrameOnly = true))
+                    }
+                    val w = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
+                    w.navigationDelegate = nav
+                    IosStore.userAgent?.let { w.customUserAgent = it }
+                    val host = NSURL(string = url).host.orEmpty()
+                    val cookies = IosStore.lmsCookie.orEmpty().split(";").map { it.trim() }.filter { "=" in it }.mapNotNull { kv ->
+                        NSHTTPCookie.cookieWithProperties(mapOf<Any?, Any?>(
+                            NSHTTPCookieName to kv.substringBefore("="), NSHTTPCookieValue to kv.substringAfter("="),
+                            NSHTTPCookieDomain to host, NSHTTPCookiePath to "/", NSHTTPCookieSecure to "TRUE",
+                        ))
+                    }
+                    val store = w.configuration.websiteDataStore.httpCookieStore
+                    fun setNext(i: Int) {
+                        if (i >= cookies.size) { w.loadRequest(NSURLRequest(uRL = NSURL(string = url))); return }
+                        store.setCookie(cookies[i]) { setNext(i + 1) }
+                    }
+                    setNext(0)
+                    web = w
+                    w
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            stuckQuiz?.let { page ->
+                Surface(
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer, shadowElevation = 6.dp,
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("This is taking long. Your answers may already be saved: the quiz page shows whether it's submitted.", style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = {
+                            stuckQuiz = null; nav.done()
+                            web?.let { w -> w.stopLoading(); IosStore.lmsBase?.let { b -> w.loadRequest(NSURLRequest(uRL = NSURL(string = "$b/$page"))) } }
+                        }) { Text("Check the quiz") }
+                    }
                 }
-                val store = web.configuration.websiteDataStore.httpCookieStore
-                fun setNext(i: Int) {
-                    if (i >= cookies.size) { web.loadRequest(NSURLRequest(uRL = NSURL(string = url))); return }
-                    store.setCookie(cookies[i]) { setNext(i + 1) }
-                }
-                setNext(0)
-                web
-            },
-            modifier = Modifier.padding(padding).fillMaxSize(),
-        )
+            }
+        }
     }
+}
+
+/** What the Moodle web view may load, and the watch on quiz sends (see IosLmsWeb). */
+private class LmsWebNav(private val onStuck: (String?) -> Unit) : NSObject(), WKNavigationDelegateProtocol {
+    private var timer: Job? = null
+
+    fun done() { timer?.cancel(); timer = null }
+
+    override fun webView(webView: WKWebView, decidePolicyForNavigationAction: WKNavigationAction, decisionHandler: (WKNavigationActionPolicy) -> Unit) {
+        val req = decidePolicyForNavigationAction.request
+        val u = req.URL
+        val host = u?.host.orEmpty().lowercase()
+        if ((u?.scheme == "http" || u?.scheme == "https") && host != "amizone.net" && !host.endsWith(".amizone.net")) {
+            UIApplication.sharedApplication.openURL(u!!, emptyMap<Any?, Any?>(), null) // another website: Safari, never inside the app
+            decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+            return
+        }
+        if (req.HTTPMethod == "POST" && u?.path.orEmpty().endsWith("/mod/quiz/processattempt.php")) {
+            // The quiz's own page, from the address of the page that sent (it carries cmid).
+            val cmid = webView.URL?.query.orEmpty().split('&').firstOrNull { it.startsWith("cmid=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            done()
+            timer = MainScope().launch { delay(20_000); onStuck(cmid?.let { "mod/quiz/view.php?id=$it" }) }
+        }
+        decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+    }
+
+    override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) { done(); onStuck(null) }
 }

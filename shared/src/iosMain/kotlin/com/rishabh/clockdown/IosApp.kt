@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,6 +59,9 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     var settings by remember { mutableStateOf(openSettings) }
     var editing by remember { mutableStateOf<Event?>(null) }
     var lmsPage by remember { mutableStateOf<String?>(null) }
+    var holidaysOpen by remember { mutableStateOf(false) }
+    var lmsOpen by remember { mutableStateOf<Int?>(null) } // an assignment a notification asked for
+    var lmsKey by remember { mutableIntStateOf(0) } // bumped to open the LMS tab afresh on it
     val ua = { IosStore.userAgent ?: IosAmizone.FALLBACK_UA }
     // Ticks so countdowns move and past timers drop off while the app is open (as on Android).
     val now by produceState(nowMillis()) { while (true) { delay(15_000); value = nowMillis() } }
@@ -97,6 +101,18 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
 
     LaunchedEffect(Unit) { ThemeMode.show(IosStore.theme); IosReminders.askPermission(); reload(); sync() }
 
+    // A tapped notification: Attendance for attendance news, the assignment for a deadline reminder, Home otherwise.
+    LaunchedEffect(IosOpen.target) {
+        val t = IosOpen.target ?: return@LaunchedEffect
+        IosOpen.target = null
+        settings = false; editing = null; lmsPage = null; holidaysOpen = false
+        when {
+            t == "att" -> tab = 1
+            t.startsWith("lms:") -> { lmsOpen = t.substringAfter(':').toIntOrNull(); lmsKey++; tab = 2 }
+            else -> tab = 0
+        }
+    }
+
     val connected = cookies != null
     val attSettings = AttSettings(target, green, yellow)
     val actions = remember { IosLmsActions(ua, openWeb = { lmsPage = it }, onChanged = { lms = IosLms.load() }) }
@@ -111,17 +127,19 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                                 onRefresh = ::sync, onReconnect = { signIn = true }, settings = attSettings,
                                 onTarget = { target = it; IosStore.attTarget = it },
                             )
-                            2 -> LmsTab(
-                                lms, connected, expired, lmsFailure, refreshing = lmsSyncing || syncing,
-                                onRefresh = ::syncLms, onReconnect = { signIn = true }, onChanged = { lms = IosLms.load() }, openCmid = null, actions = actions,
-                            )
+                            2 -> key(lmsKey) {
+                                LmsTab(
+                                    lms, connected, expired, lmsFailure, refreshing = lmsSyncing || syncing,
+                                    onRefresh = ::syncLms, onReconnect = { signIn = true }, onChanged = { lms = IosLms.load() }, openCmid = lmsOpen, actions = actions,
+                                )
+                            }
                             3 -> CommunityTab()
                             else -> HomeScreen(
                                 events = events, now = now, connected = connected, syncing = syncing, updateReady = false,
                                 expired = connected && expired, unconfirmedSince = if (connected && (expired || failed)) lastSync else null,
                                 onSignIn = { signIn = true },
                                 attendance = attendance, attFailure = attFailure, attSettings = attSettings, onAttendance = { tab = 1 },
-                                holidays = holidays, onHolidays = {},
+                                holidays = holidays, onHolidays = { holidaysOpen = true },
                                 onSync = ::sync, onSettings = { settings = true }, onAddWidget = null,
                                 onNew = { editing = Event(name = "", startMillis = nowMillis() + 2 * 3_600_000L) },
                                 onEdit = { editing = it }, onTheme = { ThemeMode.show(it); IosStore.theme = it },
@@ -163,6 +181,8 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                 onChanged = ::reload,
                 onBack = { settings = false; reload() },
             )
+
+            if (holidaysOpen) HolidaysScreen(holidays, lastSync) { holidaysOpen = false }
 
             lmsPage?.let { url -> IosLmsWeb(url) { lmsPage = null; syncLms() } }
 

@@ -150,6 +150,15 @@ object IosStore {
         amizoneMark = o.s("mark"),
     )
 
+    // ---- snoozed alerts ("Snooze 5 min"), until they've rung
+    class Snooze(val title: String, val body: String, val at: Long)
+
+    fun snoozes(): List<Snooze> = try {
+        str("snoozes")?.let { Json.parseToJsonElement(it).jsonArray.map { e -> e.jsonObject.let { o -> Snooze(o.s("t").orEmpty(), o.s("b").orEmpty(), o.l("at") ?: 0) } } }.orEmpty()
+    } catch (e: Exception) { emptyList() }
+
+    fun saveSnoozes(list: List<Snooze>) = put("snoozes", buildJsonArray { list.forEach { z -> add(buildJsonObject { put("t", z.title); put("b", z.body); put("at", z.at) }) } }.toString())
+
     // ---- attendance
     fun attendance(): AttSnapshot? = try {
         str("attendance")?.let { text ->

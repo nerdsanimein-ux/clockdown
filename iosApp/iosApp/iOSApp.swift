@@ -58,4 +58,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
     }
+
+    /// A tap on a notification (it opens the right screen) or its "Snooze 5 min" button.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let content = response.notification.request.content
+        if response.actionIdentifier == "snooze" {
+            IosReminders.shared.snooze(title: content.title, body: content.body)
+        } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let open = content.userInfo["open"] as? String {
+            IosOpen.shared.request(target: open)
+        }
+        completionHandler()
+    }
 }

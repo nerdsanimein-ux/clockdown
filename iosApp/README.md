@@ -61,4 +61,4 @@ Use an iPhone on **iOS 26** for the alarm test if you have one (Settings → Gen
 
 If something fails, a screenshot (or Xcode's red error text) is all that's needed to fix it.
 
-Not in this build: widgets (they need the $99 Apple account for App Groups), sharing a downloaded file.
+Not in this build: widgets (they need the $99 Apple account for App Groups).
