@@ -54,6 +54,8 @@ jobs:
             sleep 25
             xcrun simctl io "$DEVICE" screenshot "shots/$name.png"
           }
+          shot warm-up -demo                # the first launch on a fresh simulator is slow: don't keep this one
+          rm -f shots/warm-up.png
           for t in 0 1 2; do shot "demo-tab$t" -demo -tab $t; done
           shot "real-home"                  # the real app, not signed in yet
           shot "real-signin" -signin        # Amizone's own login page in Apple's web view
