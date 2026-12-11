@@ -57,6 +57,8 @@ jobs:
           shot warm-up -demo                # the first launch on a fresh simulator is slow: don't keep this one
           rm -f shots/warm-up.png
           for t in 0 1 2; do shot "demo-tab$t" -demo -tab $t; done
+          shot "demo-tab1-again" -demo -tab 1; sleep 40; xcrun simctl io "$DEVICE" screenshot "shots/demo-tab1-later.png" # slow or stuck?
+          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i clockdown && cp ~/Library/Logs/DiagnosticReports/Clockdown* shots/ || echo "no crash reports"
           shot "real-home"                  # the real app, not signed in yet
           shot "real-signin" -signin        # Amizone's own login page in Apple's web view
           shot "real-settings" -settings    # the iPhone's own Settings
