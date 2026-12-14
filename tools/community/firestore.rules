@@ -1,0 +1,20 @@
+rules_version = '2';
+// Community feed. Students read live events without signing in (the app sends no account and no personal data).
+// Only moderators write: a moderator is a Google sign-in whose uid has a document in /moderators (added by hand in the
+// Firebase console; nobody can read or write that collection from outside).
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function mod() {
+      return request.auth != null && exists(/databases/$(db)/documents/moderators/$(request.auth.uid));
+    }
+    match /events/{id} {
+      allow read: if resource.data.status == 'live' || mod();
+      allow create, update: if mod()
+        && request.resource.data.title is string && request.resource.data.title.size() in [1, 120]
+        && request.resource.data.campus in ['gurugram', 'all', 'test']
+        && request.resource.data.status in ['live', 'hidden']
+        && request.resource.data.startsAt is timestamp;
+      allow delete: if mod();
+    }
+  }
+}

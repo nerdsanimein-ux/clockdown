@@ -363,7 +363,10 @@ fun keepAliveWindow(t: java.time.LocalTime) = t.hour in 7..22
 /** A second line of defence for the keep-alive alarm (and the update check). Android may run it late; that's fine. */
 class KeepAliveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
-        if (keepAliveWindow(java.time.LocalTime.now(AMIZONE_ZONE))) UpdateChecker.backgroundRun(applicationContext) // its notification is at most ~2 hours late
+        if (keepAliveWindow(java.time.LocalTime.now(AMIZONE_ZONE))) {
+            UpdateChecker.backgroundRun(applicationContext) // its notification is at most ~2 hours late
+            CommunityAndroid.check(applicationContext) // new campus events, the same way
+        }
         KeepAlive.ensure(applicationContext)
         AmizoneSync.keepAlive(applicationContext)
         return Result.success()

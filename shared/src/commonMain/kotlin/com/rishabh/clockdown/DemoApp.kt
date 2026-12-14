@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +45,9 @@ import kotlinx.datetime.toInstant
  * With [onExit], a bar above the tabs says it's made-up data and leads back out.
  */
 @Composable
-fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
-    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) } // no Community tab until it is built (Apple rejects "coming soon" placeholders)
+fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null, community: Boolean = Community.LIVE) {
+    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, if (community) 3 else 2)) }
+    var campus by remember { mutableStateOf<String?>("gurugram") }
     var events by remember { mutableStateOf(Demo.events()) }
     var editing by remember { mutableStateOf<Event?>(null) }
     var holidaysOpen by remember { mutableStateOf(false) }
@@ -58,6 +60,10 @@ fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
                 Box(Modifier.weight(1f)) {
                     CompositionLocalProvider(LocalAttendance provides attendance) {
                         when (tab) {
+                            3 -> CommunityTab(
+                                campus, { campus = it }, debug = false, load = { Demo.community() },
+                                onAdd = { editing = it.toTimer() },
+                            )
                             1 -> AttendanceTab(
                                 attendance, events, connected = true, expired = false, failure = null, refreshing = false,
                                 onRefresh = {}, onReconnect = {}, settings = settings, onTarget = {},
@@ -88,6 +94,7 @@ fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null) {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) }, label = { Text("Attendance") })
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("LMS") })
+                    if (community) NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
                 }
             }
             if (holidaysOpen) HolidaysScreen(Demo.holidays(), nowMillis()) { holidaysOpen = false }
@@ -133,6 +140,26 @@ object Demo {
         Triple("EV103", "ENVIRONMENTAL STUDIES", "Block C - 012"),
     )
     private val slots = listOf(LocalTime(9, 30), LocalTime(11, 21), LocalTime(14, 1), LocalTime(15, 51))
+
+    /** Made-up Community posts (no posters: the demo never goes online). */
+    fun community(): List<CommunityPost> {
+        val d = { n: Int -> today.plus(n, DateTimeUnit.DAY) }
+        return listOf(
+            CommunityPost(
+                "d1", "gurugram", "HackNight 3.0", "Coding Club", "Lab 4, Block A", startsAt = at(d(3), 18, 0), endsAt = at(d(4), 6, 0),
+                description = "Twelve hours, teams of up to four, pizza at midnight. Build anything: an app, a game, a bot. Prizes for the top three teams and the best first-year team.",
+                registerUrl = "https://example.com", pinnedUntil = at(d(3), 23, 59),
+            ),
+            CommunityPost(
+                "d2", "all", "Inter-campus Debate Finals", "Debating Society", "Main Auditorium", startsAt = at(d(6), 11, 0), endsAt = at(d(6), 15, 0),
+                description = "Teams from every Amity campus face off. Come and cheer for yours.",
+            ),
+            CommunityPost(
+                "d3", "gurugram", "Open Mic Evening", "Music & Arts Club", "Amphitheatre", startsAt = at(d(9), 17, 30), endsAt = at(d(9), 20, 0),
+                description = "Songs, poetry, stand-up: five minutes each. Sign up on the spot.", registerUrl = "https://example.com",
+            ),
+        )
+    }
 
     fun events(): List<Event> {
         var id = 100

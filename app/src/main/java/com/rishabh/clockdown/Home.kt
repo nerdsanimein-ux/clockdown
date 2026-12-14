@@ -134,7 +134,7 @@ internal fun Long.toLocal(): LocalDateTime = Instant.ofEpochMilli(this).atZone(z
  * exact widget instead of asking "add to home screen?" (it's already going there).
  */
 @Composable
-fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boolean = false, openLms: Boolean = false, lmsCmid: Int? = null) {
+fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boolean = false, openLms: Boolean = false, lmsCmid: Int? = null, openCommunity: Boolean = false) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx) }
     val scope = rememberCoroutineScope()
@@ -151,7 +151,8 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
     var holidaysOpen by remember { mutableStateOf(false) }
     var pinEvent by remember { mutableStateOf<Event?>(null) } // a timer that was just saved: offer to put it on the home screen
     var addWidgetOpen by remember { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(if (openLms) 2 else if (openAttendance) 1 else 0) } // 0 = Home, 1 = Attendance, 2 = LMS
+    var tab by rememberSaveable { mutableIntStateOf(if (openCommunity && CommunityAndroid.shown) 3 else if (openLms) 2 else if (openAttendance) 1 else 0) } // 0 = Home, 1 = Attendance, 2 = LMS, 3 = Community
+    var campus by remember { mutableStateOf(with(CommunityAndroid) { ctx.communityCampus }) }
     var attSyncing by remember { mutableStateOf(false) }
     var lmsSyncing by remember { mutableStateOf(false) }
     var updatePrompt by remember { mutableStateOf<UpdateInfo?>(null) } // the "new version" dialog shown on app open
@@ -266,7 +267,10 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
     BackHandler(enabled = tab != 0) { tab = 0 } // the Attendance screens inside close first, then this goes back to Home
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box {
       Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) {
-        CompositionLocalProvider(LocalUnconfirmed provides (unconfirmedSince != null), LocalAttendance provides attendance) { if (tab == 3) CommunityTab() else if (tab == 2) LmsTab(
+        CompositionLocalProvider(LocalUnconfirmed provides (unconfirmedSince != null), LocalAttendance provides attendance) { if (tab == 3) { if (CommunityAndroid.shown) CommunityTab(
+            campus, onCampus = { campus = it; with(CommunityAndroid) { ctx.communityCampus = it } }, debug = BuildConfig.DEBUG,
+            onAdd = { openEditor(it.toTimer()) }, onLoaded = { CommunityAndroid.markSeen(ctx, it) },
+        ) else CommunityComingSoon() } else if (tab == 2) LmsTab(
             snap = lms, connected = connected, expired = expired, failure = lmsProblem, refreshing = lmsSyncing || syncing,
             onRefresh = ::refreshLms, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) }, onChanged = { tick++ }, openCmid = lmsCmid, actions = remember { AndroidLmsActions(ctx) },
         ) else if (tab == 1) AttendanceTab(

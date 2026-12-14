@@ -115,6 +115,14 @@ object IosStore {
         get() = flag("lmsReminders")
         set(v) = d.setBool(v, "lmsReminders")
 
+    /** Community: the campus the student picked, and the posts already shown or announced (null = never checked). */
+    var communityCampus: String?
+        get() = str("communityCampus")
+        set(v) = put("communityCampus", v)
+    var communitySeen: Set<String>?
+        get() = str("communitySeen")?.split(',')?.filter { it.isNotEmpty() }?.toSet()
+        set(v) = put("communitySeen", v?.joinToString(","))
+
     fun signOut() {
         listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel").forEach { d.removeObjectForKey(it) }
         cookies = null; lmsCookie = null

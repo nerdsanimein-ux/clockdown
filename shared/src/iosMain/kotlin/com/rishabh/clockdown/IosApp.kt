@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +39,8 @@ import platform.WebKit.WKWebsiteDataStore
 @Composable
 fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean = false) {
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) } // no Community tab until it is built (Apple rejects "coming soon" placeholders)
+    var tab by remember { mutableIntStateOf(startTab.coerceIn(0, if (IosCommunity.shown) 3 else 2)) }
+    var campus by remember { mutableStateOf(IosStore.communityCampus) }
     var events by remember { mutableStateOf(IosStore.events()) }
     var attendance by remember { mutableStateOf(IosStore.attendance()) }
     var holidays by remember { mutableStateOf(IosStore.holidays()) }
@@ -108,12 +110,13 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
         settings = false; editing = null; lmsPage = null; holidaysOpen = false
         when {
             t == "att" -> tab = 1
+            t == "community" && IosCommunity.shown -> tab = 3
             t.startsWith("lms:") -> { lmsOpen = t.substringAfter(':').toIntOrNull(); lmsKey++; tab = 2 }
             else -> tab = 0
         }
     }
 
-    if (demo) { DemoApp(onExit = { demo = false }); return }
+    if (demo) { DemoApp(onExit = { demo = false }, community = IosCommunity.shown); return }
 
     val connected = cookies != null
     val attSettings = AttSettings(target, green, yellow)
@@ -124,6 +127,10 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                 Box(Modifier.weight(1f)) {
                     CompositionLocalProvider(LocalUnconfirmed provides (connected && (expired || failed)), LocalAttendance provides attendance) {
                         when (tab) {
+                            3 -> CommunityTab(
+                                campus, onCampus = { campus = it; IosStore.communityCampus = it }, debug = IosCommunity.debug,
+                                onAdd = { editing = it.toTimer() }, onLoaded = { IosCommunity.markSeen(it) },
+                            )
                             1 -> AttendanceTab(
                                 attendance, events, connected, expired, attFailure, refreshing = syncing,
                                 onRefresh = ::sync, onReconnect = { signIn = true }, settings = attSettings,
@@ -152,6 +159,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") })
                     NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) }, label = { Text("Attendance") })
                     NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("LMS") })
+                    if (IosCommunity.shown) NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
                 }
             }
 

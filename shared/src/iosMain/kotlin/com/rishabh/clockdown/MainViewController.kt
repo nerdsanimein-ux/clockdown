@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  */
 fun MainViewController(startTab: Int, demo: Boolean, signIn: Boolean, settings: Boolean, alarms: AlarmScheduler?) = ComposeUIViewController {
     IosAlarms.scheduler = alarms
-    ClockdownTheme { if (demo) DemoApp(startTab) else IosApp(startTab, signIn, settings) }
+    ClockdownTheme { if (demo) DemoApp(startTab, community = IosCommunity.shown) else IosApp(startTab, signIn, settings) }
 }
 
 /**
@@ -25,6 +25,7 @@ fun backgroundRefresh(done: (Boolean) -> Unit) {
         val ua = IosStore.userAgent ?: IosAmizone.FALLBACK_UA
         val ok = IosSync.run(ua)?.result == IosSyncResult.OK
         if (ok) { IosLms.sync(ua); IosReminders.reschedule(IosStore.events()) }
+        IosCommunity.check() // needs no Amizone session
         done(ok)
     }
 }

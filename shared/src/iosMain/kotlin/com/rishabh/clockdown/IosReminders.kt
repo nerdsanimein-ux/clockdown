@@ -118,6 +118,9 @@ object IosReminders {
         notes.filter { it.at > now + 1_000 }.sortedBy { it.at }.take(60).forEach { post(it.id, it.title, it.body, it.at, now, it.alert, it.open) }
     }
 
+    /** A notification right now (a new Community event); tapping it goes to [open]. */
+    fun announce(id: String, title: String, body: String, open: String) = post(id, title, body, null, nowMillis(), open = open)
+
     /** "Marked present in …" and "dropped to yellow" after a sync, as on Android. */
     fun attendanceChanged(old: AttSnapshot?, new: AttSnapshot?) {
         if (old == null || new == null) return
