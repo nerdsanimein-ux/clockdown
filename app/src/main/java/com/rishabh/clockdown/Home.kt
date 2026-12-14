@@ -93,6 +93,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -270,6 +271,9 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
         CompositionLocalProvider(LocalUnconfirmed provides (unconfirmedSince != null), LocalAttendance provides attendance) { if (tab == 3) { if (CommunityAndroid.shown) CommunityTab(
             campus, onCampus = { campus = it; with(CommunityAndroid) { ctx.communityCampus = it } }, debug = BuildConfig.DEBUG,
             onAdd = { openEditor(it.toTimer()) }, onLoaded = { CommunityAndroid.markSeen(ctx, it) },
+            // ponytail: made-up events until the Firebase project exists (debug builds only), so the screen can be tried
+            load = if (Community.PROJECT == "FILL_ME") ({ Demo.community() }) else ({ Community.fetch() }),
+            chat = { if (Community.PROJECT == "FILL_ME") Demo.chat(it) else emptyList() },
         ) else CommunityComingSoon() } else if (tab == 2) LmsTab(
             snap = lms, connected = connected, expired = expired, failure = lmsProblem, refreshing = lmsSyncing || syncing,
             onRefresh = ::refreshLms, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) }, onChanged = { tick++ }, openCmid = lmsCmid, actions = remember { AndroidLmsActions(ctx) },
@@ -301,22 +305,35 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
             onEdit = ::openEditor,
         ) }
       }
-        NavigationBar {
-            NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") })
-            NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) }, label = { Text("Attendance") })
-            NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("LMS") })
-            NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
+        com.rishabh.clockdown.ui.theme.ClockdownTheme(darkTheme = (tab == 3 && CommunityAndroid.shown) || MaterialTheme.colorScheme.background.luminance() < 0.5f) { // dark under Community, which is always dark
+            NavigationBar {
+                NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") })
+                NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) }, label = { Text("Attendance") })
+                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("LMS") })
+                NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Filled.Face, contentDescription = null) }, label = { Text("Community") })
+            }
         }
       }
 
         // Fade content out under the status bar so the clock and icons stay readable while scrolling.
+        // Community is always dark, so there the fade is dark and the status bar icons light.
+        val barBg = if (tab == 3 && CommunityAndroid.shown) androidx.compose.ui.graphics.Color(0xFF0F0F12) else MaterialTheme.colorScheme.background
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            (view.context as? android.app.Activity)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).run {
+                isAppearanceLightStatusBars = barBg.luminance() > 0.5f
+                isAppearanceLightNavigationBars = barBg.luminance() > 0.5f
+                }
+            }
+        }
         Box(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 20.dp)
                 .background(
                     Brush.verticalGradient(
-                        0f to MaterialTheme.colorScheme.background,
-                        0.65f to MaterialTheme.colorScheme.background, // solid behind the clock and icons
+                        0f to barBg,
+                        0.65f to barBg, // solid behind the clock and icons
                         1f to Color.Transparent,
                     ),
                 ),

@@ -42,11 +42,15 @@
       <div><label>Starts</label><input name="startsAt" type="datetime-local" required></div>
       <div><label>Ends (optional)</label><input name="endsAt" type="datetime-local"></div>
     </div>
+    <div class="row">
+      <div><label>Category</label><select name="category"><option value="">None</option><option>Fests</option><option>Music</option><option>Tech</option><option>Sports</option><option>Arts</option><option>Workshops</option></select></div>
+      <div><label>Price (blank = Free)</label><input name="price" maxlength="30" placeholder="₹199"></div>
+    </div>
     <label>Venue</label><input name="venue" maxlength="80" placeholder="e.g. Auditorium, Block E">
     <label>Description</label><textarea name="description" maxlength="2000"></textarea>
     <label>Registration link (optional)</label><input name="registerUrl" type="url" placeholder="https://…">
     <label>Poster (optional)</label><input name="poster" type="file" accept="image/*">
-    <label>Pin to the top until (optional, for paid pins)</label><input name="pinnedUntil" type="date">
+    <label>Featured until (optional, paid: the big poster at the top)</label><input name="pinnedUntil" type="date">
     <label class="check"><input name="notify" type="checkbox" checked> Notify students (the app checks every couple of hours)</label>
     <p><button id="save">Post</button> <button type="button" class="plain" id="cancel" hidden>Cancel edit</button></p>
   </form>
@@ -116,7 +120,7 @@ function render() {
     const t = document.createElement("strong"); t.textContent = data.title;
     const meta = document.createElement("div"); meta.className = "meta";
     const pinned = data.pinnedUntil && data.pinnedUntil.toMillis() > Date.now();
-    meta.textContent = [shown(data.startsAt), data.venue, data.campus, data.status === "live" ? "" : "HIDDEN", pinned ? "📌 pinned" : ""].filter(Boolean).join(" · ");
+    meta.textContent = [shown(data.startsAt), data.venue, data.campus, data.status === "live" ? "" : "HIDDEN", pinned ? "⭐ featured" : "", data.category, data.price].filter(Boolean).join(" · ");
     const actions = document.createElement("div"); actions.className = "actions";
     const btn = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.onclick = fn; actions.append(b); };
     btn("Edit", () => startEdit(id, data));
@@ -132,7 +136,7 @@ function render() {
 
 function startEdit(id, data) {
   editing = { id, data };
-  for (const k of ["campus", "title", "organiser", "venue", "description", "registerUrl"]) form[k].value = data[k] || "";
+  for (const k of ["campus", "title", "organiser", "venue", "description", "registerUrl", "category", "price"]) form[k].value = data[k] || "";
   form.startsAt.value = local(data.startsAt); form.endsAt.value = local(data.endsAt);
   form.pinnedUntil.value = data.pinnedUntil ? local(data.pinnedUntil).slice(0, 10) : "";
   form.notify.checked = !!data.notify;
@@ -165,6 +169,7 @@ form.onsubmit = async ev => {
     const data = {
       campus: form.campus.value, title: form.title.value.trim(), organiser: form.organiser.value.trim(),
       venue: form.venue.value.trim(), description: form.description.value.trim(), registerUrl: form.registerUrl.value.trim(),
+      category: form.category.value, price: form.price.value.trim(),
       startsAt, endsAt,
       pinnedUntil: form.pinnedUntil.value ? Timestamp.fromDate(new Date(form.pinnedUntil.value + "T23:59")) : null,
       notify: form.notify.checked,

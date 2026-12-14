@@ -9,6 +9,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Instant
 
+/** One message in an event room: [from] is the sender's anonymous name ("Calm Otter"). */
+data class ChatMessage(val from: String, val text: String, val mine: Boolean = false)
+
 /** One event in the Community feed, as the moderator posted it (see tools/community). */
 data class CommunityPost(
     val id: String,
@@ -23,10 +26,18 @@ data class CommunityPost(
     val registerUrl: String = "",
     val pinnedUntil: Long? = null,
     val notify: Boolean = false,
+    /** One of [Community.CATEGORIES], or blank. */
+    val category: String = "",
+    /** As the moderator wrote it: "Free", "₹199 fest pass"; blank means free. */
+    val price: String = "",
 ) {
     fun pinned(now: Long) = (pinnedUntil ?: 0) > now
+    private val end get() = endsAt ?: (startsAt + 3 * 3_600_000L)
     /** Still worth showing: not over yet (an event with no end counts as three hours long). */
-    fun current(now: Long) = (endsAt ?: (startsAt + 3 * 3_600_000L)) > now
+    fun current(now: Long) = end > now
+    /** Happening right now: its room is open. */
+    fun live(now: Long) = startsAt <= now && now < end
+    val priceText get() = price.ifBlank { "Free" }
     /** "Add to Clockdown": a new timer filled in from the event, opened in the editor so the student can change it first. */
     fun toTimer() = Event(name = title, startMillis = startsAt, endMillis = endsAt, room = venue.ifBlank { null }, emoji = "🎉")
 }
@@ -44,6 +55,22 @@ object Community {
     /** Campuses a student can pick ("other" sees only All Amity posts). */
     val CAMPUSES = listOf("gurugram" to "Amity Gurugram", "other" to "Another Amity campus")
     fun campusName(id: String?) = CAMPUSES.firstOrNull { it.first == id }?.second
+    val CATEGORIES = listOf("Fests", "Music", "Tech", "Sports", "Arts", "Workshops")
+
+    /** "in 3 days", "in 2h 14m", "in 5m", or "Live now". */
+    fun inText(p: CommunityPost, now: Long): String {
+        val ms = p.startsAt - now
+        val days = ms / 86_400_000L
+        val h = ms % 86_400_000L / 3_600_000L
+        val m = ms % 3_600_000L / 60_000L
+        return when {
+            p.live(now) -> "Live now"
+            days == 1L -> "in 1 day"
+            days > 1 -> "in $days days"
+            h > 0 -> "in ${h}h ${m}m"
+            else -> "in ${m.coerceAtLeast(1)}m"
+        }
+    }
 
     private const val QUERY = """{"structuredQuery":{"from":[{"collectionId":"events"}],"where":{"fieldFilter":{"field":{"fieldPath":"status"},"op":"EQUAL","value":{"stringValue":"live"}}},"limit":300}}"""
     private val url get() = "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents:runQuery"
@@ -66,6 +93,7 @@ object Community {
             startsAt = t("startsAt") ?: return@mapNotNull null, endsAt = t("endsAt"),
             posterUrl = s("posterUrl"), registerUrl = s("registerUrl"), pinnedUntil = t("pinnedUntil"),
             notify = value("notify", "booleanValue") == "true",
+            category = s("category"), price = s("price"),
         )
     }
 

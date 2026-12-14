@@ -34,7 +34,9 @@ Clockdown app (Android + iPhone, shared screen) ◄──reads──┘
 | endsAt | timestamp / null | |
 | posterUrl, posterPath | string | poster in Storage, shrunk to ≤1080 px JPEG |
 | registerUrl | string | |
-| pinnedUntil | timestamp / null | paid pin |
+| category | string | Fests, Music, Tech, Sports, Arts, Workshops, or blank |
+| price | string | as written ("₹199"); blank shows "Free" |
+| pinnedUntil | timestamp / null | paid "Featured": the big poster at the top |
 | notify | bool | announce it in the background check |
 | status | string | `live` or `hidden`; only `live` is public |
 | deleteAt | timestamp | event end + 30 days (TTL policy deletes it) |
@@ -59,6 +61,15 @@ Clockdown app (Android + iPhone, shared screen) ◄──reads──┘
 - Set `Community.LIVE = true`. Until then release builds keep the "Coming soon" tab on Android and no tab on iPhone.
 - Update the privacy policy: the app now reads the Community feed from Google Firebase (Google sees the phone's IP
   address, as with any website); still nothing about students is collected. Play's data safety form stays "no data collected".
+
+## Look
+
+Always dark with an amber accent, posters first (clubs send 4:5 Instagram posters full of text). Events | Rooms switch at
+the top. Events: "Live now" strip, the featured poster with Register, category chips, "This week" poster row, "All
+upcoming" list. Tapping an event opens its page: the whole poster uncropped, details, and a bar fixed at the bottom
+with price, countdown bell and Register. Rooms: live rooms and ones opening soon; a room is an anonymous chat
+("Calm Otter"). Rooms have no server yet: messages stay on the phone. Debug builds without a Firebase project show
+the demo events (real free-licensed posters from Wikimedia Commons, loaded over the network).
 
 ## Later (version 2, not built)
 

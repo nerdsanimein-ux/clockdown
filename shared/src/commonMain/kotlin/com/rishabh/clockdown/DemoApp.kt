@@ -62,7 +62,7 @@ fun DemoApp(startTab: Int = 0, onExit: (() -> Unit)? = null, community: Boolean 
                         when (tab) {
                             3 -> CommunityTab(
                                 campus, { campus = it }, debug = false, load = { Demo.community() },
-                                onAdd = { editing = it.toTimer() },
+                                onAdd = { editing = it.toTimer() }, chat = { Demo.chat(it) },
                             )
                             1 -> AttendanceTab(
                                 attendance, events, connected = true, expired = false, failure = null, refreshing = false,
@@ -141,25 +141,63 @@ object Demo {
     )
     private val slots = listOf(LocalTime(9, 30), LocalTime(11, 21), LocalTime(14, 1), LocalTime(15, 51))
 
-    /** Made-up Community posts (no posters: the demo never goes online). */
+    /** Made-up Community posts. The posters are real, free-licensed ones from Wikimedia Commons (CC BY / CC BY-SA),
+     * loaded over the network, so the demo shows what clubs' posters really look like. */
     fun community(): List<CommunityPost> {
+        val now = nowMillis()
         val d = { n: Int -> today.plus(n, DateTimeUnit.DAY) }
+        val c = "https://thumb.wikimedia.org/wikipedia/commons/thumb/"
         return listOf(
             CommunityPost(
-                "d1", "gurugram", "HackNight 3.0", "Coding Club", "Lab 4, Block A", startsAt = at(d(3), 18, 0), endsAt = at(d(4), 6, 0),
-                description = "Twelve hours, teams of up to four, pizza at midnight. Build anything: an app, a game, a bot. Prizes for the top three teams and the best first-year team.",
-                registerUrl = "https://example.com", pinnedUntil = at(d(3), 23, 59),
+                "d1", "gurugram", "Open Mic 07", "Wiki Club", "IT Garden", startsAt = now - 20 * 60_000L, endsAt = now + 2 * 3_600_000L,
+                description = "Storytelling, stand-up, singing, poetry or any talent you've got: five minutes on stage each. Sign up at the stage.",
+                posterUrl = c + "7/73/Open_Mic_7_SATI_Poster.jpg/960px-Open_Mic_7_SATI_Poster.jpg",
+                registerUrl = "https://example.com", pinnedUntil = now + 3 * 3_600_000L, category = "Music",
             ),
             CommunityPost(
-                "d2", "all", "Inter-campus Debate Finals", "Debating Society", "Main Auditorium", startsAt = at(d(6), 11, 0), endsAt = at(d(6), 15, 0),
-                description = "Teams from every Amity campus face off. Come and cheer for yours.",
+                "d2", "all", "Wikipedia Edit-a-thon", "Wikimedia Club", "Hive Colab", startsAt = at(d(2), 8, 0), endsAt = at(d(2), 13, 0),
+                description = "Learn to edit Wikipedia: add images, references and links to articles that need them.",
+                posterUrl = c + "b/b0/Community_Mega_Wikipedia_Edit-a-thon_poster.jpg/960px-Community_Mega_Wikipedia_Edit-a-thon_poster.jpg",
+                category = "Workshops",
             ),
             CommunityPost(
-                "d3", "gurugram", "Open Mic Evening", "Music & Arts Club", "Amphitheatre", startsAt = at(d(9), 17, 30), endsAt = at(d(9), 20, 0),
-                description = "Songs, poetry, stand-up: five minutes each. Sign up on the spot.", registerUrl = "https://example.com",
+                "d3", "gurugram", "Startup Summit", "E-Cell", "Main Auditorium", startsAt = at(d(3), 9, 0), endsAt = at(d(3), 17, 0),
+                description = "Founders, investors and a pitch hour. Student passes include lunch.",
+                posterUrl = c + "d/d7/Startup_SouthX_Offical_event_Flyer_._2.jpg/960px-Startup_SouthX_Offical_event_Flyer_._2.jpg",
+                registerUrl = "https://example.com", category = "Tech", price = "₹199",
+            ),
+            CommunityPost(
+                "d4", "gurugram", "Sports Week", "Sports Committee", "Sports Complex", startsAt = at(d(6), 7, 0), endsAt = at(d(6), 18, 0),
+                description = "Football, cricket and athletics between departments. Come and cheer.",
+                posterUrl = c + "3/3b/Wiki_Loves_Sport_2026_event_Flyer.jpg/960px-Wiki_Loves_Sport_2026_event_Flyer.jpg", category = "Sports",
+            ),
+            CommunityPost(
+                "d5", "gurugram", "Writing Workshop", "Literary Society", "Block E, Room 101", startsAt = at(d(9), 12, 0), endsAt = at(d(9), 14, 0),
+                description = "How to write clearly for the web, with hands-on practice.", registerUrl = "https://example.com",
+                posterUrl = c + "2/23/Poster_for_Wikipedia_workshop_in_College_Street%2C_Kolkata.jpg/960px-Poster_for_Wikipedia_workshop_in_College_Street%2C_Kolkata.jpg",
+                category = "Workshops",
+            ),
+            CommunityPost(
+                "d6", "gurugram", "Clubs Fair", "Student Council", "Main Ground", startsAt = at(d(11), 10, 0), endsAt = at(d(11), 16, 0),
+                description = "Every club in one place. Find yours.",
+                posterUrl = c + "b/b5/Busitema_University_event_flyer_2026.jpg/960px-Busitema_University_event_flyer_2026.jpg", category = "Fests",
+            ),
+            CommunityPost(
+                "d7", "all", "Museum Day", "Arts Society", "Online", startsAt = at(d(12), 11, 0),
+                description = "Museums uniting a divided world: an online session for all campuses.",
+                posterUrl = c + "1/16/International_Museum_Day_Edit-a-thon_2026_%28Poster%29.png/960px-International_Museum_Day_Edit-a-thon_2026_%28Poster%29.png",
+                category = "Arts",
             ),
         )
     }
+
+    /** Made-up chat for the demo rooms. */
+    fun chat(roomId: String): List<ChatMessage> = if (roomId != "d1") emptyList() else listOf(
+        ChatMessage("Red Fox", "who's singing next??"),
+        ChatMessage("Calm Otter", "someone from 2nd year, guitar 🎸"),
+        ChatMessage("Wise Owl", "is there still space for stand-up?"),
+        ChatMessage("Kind Panda", "yes, 2 slots left, ask at the stage"),
+    )
 
     fun events(): List<Event> {
         var id = 100
