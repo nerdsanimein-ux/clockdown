@@ -95,9 +95,13 @@ fun AttendanceTab(
     refreshing: Boolean, onRefresh: () -> Unit, onReconnect: () -> Unit,
     /** The target and colour lines; [onTarget] saves a new target (the app also refreshes its widgets). */
     settings: AttSettings, onTarget: (Int) -> Unit,
+    /** The student's Amizone profile (null until first read): its photo opens the profile screen. */
+    profile: StudentProfile? = null,
+    /** "Remind me" on the fee due date: opens the timer editor with this event. */
+    onAddTimer: (Event) -> Unit = {},
 ) {
     CompositionLocalProvider(LocalAttSettings provides settings) {
-        AttendanceContent(snap, events, connected, expired, failure, refreshing, onRefresh, onReconnect, onTarget)
+        AttendanceContent(snap, events, connected, expired, failure, refreshing, onRefresh, onReconnect, onTarget, profile, onAddTimer)
     }
 }
 
@@ -105,8 +109,15 @@ fun AttendanceTab(
 private fun AttendanceContent(
     snap: AttSnapshot?, events: List<Event>, connected: Boolean, expired: Boolean, failure: String?,
     refreshing: Boolean, onRefresh: () -> Unit, onReconnect: () -> Unit, onTarget: (Int) -> Unit,
+    profile: StudentProfile?, onAddTimer: (Event) -> Unit,
 ) {
     val s = LocalAttSettings.current
+    var profileOpen by rememberSaveable { mutableStateOf(false) }
+    if (profile != null && profileOpen) {
+        PlatformBack { profileOpen = false }
+        ProfileScreen(profile, snap, s, refreshing, onRefresh, onBack = { profileOpen = false }, onAddTimer = onAddTimer)
+        return
+    }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var leaveOpen by rememberSaveable { mutableStateOf(false) }
     var whatIf by rememberSaveable { mutableStateOf(false) }
@@ -126,7 +137,12 @@ private fun AttendanceContent(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TopAppBar(title = { Text("Attendance", style = MaterialTheme.typography.headlineMedium) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Attendance", style = MaterialTheme.typography.headlineMedium) },
+                actions = { if (profile != null) ProfileAvatar(profile, 40, Modifier.padding(end = 12.dp).clickable { profileOpen = true }) },
+            )
+        },
     ) { padding ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(

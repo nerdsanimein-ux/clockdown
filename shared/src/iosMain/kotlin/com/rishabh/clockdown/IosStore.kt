@@ -115,6 +115,11 @@ object IosStore {
         get() = flag("lmsReminders")
         set(v) = d.setBool(v, "lmsReminders")
 
+    /** The student's Amizone profile (see IosProfile). */
+    var profile: StudentProfile?
+        get() = str("profile")?.let(Profile::fromJson)
+        set(v) = put("profile", v?.let(Profile::toJson))
+
     /** Community: the campus the student picked, and the posts already shown or announced (null = never checked). */
     var communityCampus: String?
         get() = str("communityCampus")
@@ -124,7 +129,7 @@ object IosStore {
         set(v) = put("communitySeen", v?.joinToString(","))
 
     fun signOut() {
-        listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel").forEach { d.removeObjectForKey(it) }
+        listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel", "profile").forEach { d.removeObjectForKey(it) }
         cookies = null; lmsCookie = null
         saveEvents(events().filter { it.source == MANUAL })
     }

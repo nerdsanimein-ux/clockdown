@@ -41,6 +41,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(startTab.coerceIn(0, if (IosCommunity.shown) 3 else 2)) }
     var campus by remember { mutableStateOf(IosStore.communityCampus) }
+    var profile by remember { mutableStateOf(IosStore.profile) }
     var events by remember { mutableStateOf(IosStore.events()) }
     var attendance by remember { mutableStateOf(IosStore.attendance()) }
     var holidays by remember { mutableStateOf(IosStore.holidays()) }
@@ -71,7 +72,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
     fun reload() {
         events = IosStore.events(); attendance = IosStore.attendance(); holidays = IosStore.holidays(); lms = IosLms.load()
         cookies = IosStore.cookies; expired = IosStore.expired; lastSync = IosStore.lastSync; target = IosStore.attTarget
-        green = IosStore.attGreen; yellow = IosStore.attYellow
+        green = IosStore.attGreen; yellow = IosStore.attYellow; profile = IosStore.profile
         ClassDefaults.update(IosStore.classColor, IosStore.classProgress)
         IosReminders.reschedule(events)
     }
@@ -128,13 +129,14 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                     CompositionLocalProvider(LocalUnconfirmed provides (connected && (expired || failed)), LocalAttendance provides attendance) {
                         when (tab) {
                             3 -> CommunityTab(
-                                campus, onCampus = { campus = it; IosStore.communityCampus = it }, debug = IosCommunity.debug,
+                                campus ?: profile?.campusId, onCampus = { campus = it; IosStore.communityCampus = it }, debug = IosCommunity.debug,
                                 onAdd = { editing = it.toTimer() }, onLoaded = { IosCommunity.markSeen(it) },
                             )
                             1 -> AttendanceTab(
                                 attendance, events, connected, expired, attFailure, refreshing = syncing,
                                 onRefresh = ::sync, onReconnect = { signIn = true }, settings = attSettings,
                                 onTarget = { target = it; IosStore.attTarget = it },
+                                profile = profile, onAddTimer = { editing = it },
                             )
                             2 -> key(lmsKey) {
                                 LmsTab(
@@ -216,7 +218,7 @@ object IosSync {
 
     private var running = false
 
-    suspend fun run(ua: String): Outcome? {
+    suspend fun run(ua: String, manual: Boolean = false): Outcome? {
         val jar = IosStore.cookies ?: return Outcome(IosSyncResult.NO_SESSION, null)
         if (running) return null
         running = true
@@ -230,6 +232,7 @@ object IosSync {
                     val old = IosStore.attendance()
                     attFailure = if (IosAmizone.syncAttendance(renewed, ua) == IosSyncResult.OK) null else "network"
                     if (attFailure == null) IosReminders.attendanceChanged(old, IosStore.attendance())
+                    IosProfile.sync(renewed, ua, force = manual)
                 }
                 IosSyncResult.SIGNED_OUT -> IosStore.expired = true
                 else -> Unit

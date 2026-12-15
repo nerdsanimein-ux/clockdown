@@ -188,7 +188,7 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
         if (!ctx.amizoneConnected || attSyncing) return
         attSyncing = true
         scope.launch {
-            val r = withContext(Dispatchers.IO) { AttendanceSync.run(ctx, force = true) }
+            val r = withContext(Dispatchers.IO) { AttendanceSync.run(ctx, force = true).also { ProfileSync.run(ctx, force = true) } }
             attSyncing = false
             tick++
             if (r == AttResult.FAILED) Toast.makeText(ctx, r.message, Toast.LENGTH_SHORT).show()
@@ -264,12 +264,13 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
     val attFailure = remember(tick) { ctx.attFailure }
     val lms = remember(tick) { LmsStore.load(ctx) }
     val holidays = remember(tick) { HolidayStore.load(ctx) }
+    val profile = remember(tick) { ProfileStore.load(ctx) }
     val lmsProblem = remember(tick) { ctx.lmsFailure }
     BackHandler(enabled = tab != 0) { tab = 0 } // the Attendance screens inside close first, then this goes back to Home
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box {
       Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) {
         CompositionLocalProvider(LocalUnconfirmed provides (unconfirmedSince != null), LocalAttendance provides attendance) { if (tab == 3) { if (CommunityAndroid.shown) CommunityTab(
-            campus, onCampus = { campus = it; with(CommunityAndroid) { ctx.communityCampus = it } }, debug = BuildConfig.DEBUG,
+            campus ?: profile?.campusId, onCampus = { campus = it; with(CommunityAndroid) { ctx.communityCampus = it } }, debug = BuildConfig.DEBUG,
             onAdd = { openEditor(it.toTimer()) }, onLoaded = { CommunityAndroid.markSeen(ctx, it) },
             // ponytail: made-up events until the Firebase project exists (debug builds only), so the screen can be tried
             load = if (Community.PROJECT == "FILL_ME") ({ Demo.community() }) else ({ Community.fetch() }),
@@ -282,6 +283,7 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
             onRefresh = ::refreshAttendance, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) },
             settings = tick.let { ctx.attSettings }, // read again after a change (tick)
             onTarget = { ctx.prefs.edit().putInt("attTarget", it).apply(); tick++; kotlin.concurrent.thread { Scheduler.refreshWidget(ctx) } },
+            profile = profile, onAddTimer = ::openEditor,
         ) else HomeScreen(
             events = events, now = now, connected = connected, syncing = syncing,
             expired = expired, unconfirmedSince = unconfirmedSince,

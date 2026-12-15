@@ -212,6 +212,8 @@ fun HomeScreen(
 
             if (movedToPlay != null) item(key = "moved-to-play", span = full) { movedToPlay() }
 
+            // Not signed in yet (a new install, or after signing out): the way in, right on Home.
+            if (!connected) item(key = "connect", span = full) { ConnectCard(onSignIn) }
             if (connected) item(key = "attendance", span = full) { AttendanceCard(attendance, attFailure, expired, attSettings, onAttendance) }
             // Only when Amizone lists some: Gwalior's calendar has none, and "Tap to see" would open an empty page.
             if (connected && holidays.isNotEmpty()) item(key = "holidays", span = full) { HolidaysCard(holidays, onHolidays) }
@@ -544,6 +546,22 @@ fun EventCard(e: Event, now: Long, modifier: Modifier = Modifier, onClick: (() -
         Spacer(Modifier.height(12.dp))
         Text(e.subtitle(), style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
         e.faculty?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Home's sign-in card while Amizone isn't connected. */
+@Composable
+private fun ConnectCard(onSignIn: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.primaryContainer).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("🎓  Connect Amizone", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(
+            "Sign in once and your timetable, attendance and LMS show up here, with an alarm before every class.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        androidx.compose.material3.Button(onClick = onSignIn, Modifier.padding(top = 6.dp).fillMaxWidth()) { Text("Sign in to Amizone") }
     }
 }
 

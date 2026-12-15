@@ -5,6 +5,7 @@ package com.rishabh.clockdown
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.Foundation.HTTPShouldHandleCookies
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSString
@@ -20,9 +21,10 @@ import platform.Foundation.setValue
 import platform.posix.memcpy
 import kotlin.coroutines.resume
 
-actual suspend fun httpFetch(url: String, body: String?): ByteArray? = suspendCancellableCoroutine { cont ->
+actual suspend fun httpFetch(url: String, body: String?, cookie: String?): ByteArray? = suspendCancellableCoroutine { cont ->
     val req = NSMutableURLRequest(uRL = NSURL(string = url))
     req.setTimeoutInterval(20.0)
+    if (cookie != null) { req.HTTPShouldHandleCookies = false; req.setValue(cookie, forHTTPHeaderField = "Cookie") }
     if (body != null) {
         req.setHTTPMethod("POST")
         req.setValue("application/json", forHTTPHeaderField = "Content-Type")

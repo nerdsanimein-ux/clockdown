@@ -127,5 +127,5 @@ object Community {
     }
 }
 
-/** One HTTPS request ([body] null = GET, else a JSON POST). Null on any failure. Each platform does it its own way. */
-expect suspend fun httpFetch(url: String, body: String? = null): ByteArray?
+/** One HTTPS request ([body] null = GET, else a JSON POST; [cookie] sent as the Cookie header). Null on any failure. */
+expect suspend fun httpFetch(url: String, body: String? = null, cookie: String? = null): ByteArray?

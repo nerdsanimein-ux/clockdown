@@ -5,11 +5,12 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-actual suspend fun httpFetch(url: String, body: String?): ByteArray? = withContext(Dispatchers.IO) {
+actual suspend fun httpFetch(url: String, body: String?, cookie: String?): ByteArray? = withContext(Dispatchers.IO) {
     runCatching {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 20_000
+            if (cookie != null) c.setRequestProperty("Cookie", cookie)
             if (body != null) {
                 c.requestMethod = "POST"; c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
