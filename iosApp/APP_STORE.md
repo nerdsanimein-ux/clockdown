@@ -77,11 +77,38 @@ keywords. The description mentions Amizone, which is allowed because it says wha
 
 ## App Privacy (the questionnaire)
 
-- **Do you or your third-party partners collect data from this app?** No → "Data Not Collected".
-  On iPhone nothing goes to the developer: the Amizone login, timetable, attendance and LMS data stay on the phone and go
-  only to Amizone itself (the service the student signs in to). The iPhone app has no crash reports and no version count
-  (those are Android-only).
+Which answer depends on whether the build has Community on (`Community.LIVE`). The plan is to launch with it on.
+
+**With Community on (event rooms):**
+
+- **Do you or your third-party partners collect data from this app?** Yes.
+- **Identifiers → User ID** (the enrolment number, kept on the chat server for moderation)
+  - Use: **App Functionality** (keeping rooms safe: acting on reports, pausing access)
+  - **Linked to the user:** Yes · **Used for tracking:** No
+- **User Content → Other User Content** (room messages; deleted a day after the event, reported ones after 30 days)
+  - Use: **App Functionality**
+  - **Linked to the user:** Yes · **Used for tracking:** No
+- Nothing else. The Amizone login, timetable, attendance, LMS data and profile stay on the phone. The Community feed is
+  only read. Campus and date of birth are checked but not stored. Optional collection still has to be declared, so both
+  rows apply even though rooms are opt-in.
 - **Tracking:** No.
+
+**With Community off:** "Data Not Collected". Nothing goes to the developer: the iPhone app has no crash reports and no
+version count (those are Android-only).
+
+**Play Console data safety (Android), with Community on:**
+
+- **Collected, not shared:**
+  - **Personal info → User IDs**, for **App functionality** and **Fraud prevention, security, and compliance**
+  - **Messages → Other in-app messages**, for **App functionality**
+- **Both rows:**
+  - Optional: **users can choose** ("Join rooms")
+  - Processed ephemerally: **No**
+- **Already declared before:** **App info and performance → Crash logs and Diagnostics** (Sentry, optional) and the
+  anonymous version count, if they're on the form.
+- **Security practices:**
+  - Encrypted in transit: **Yes**
+  - Users can request deletion: **Yes** (support@elocent.com, and "Forget a student" on the admin page)
 
 ## Privacy policy: the iPhone section to add
 
