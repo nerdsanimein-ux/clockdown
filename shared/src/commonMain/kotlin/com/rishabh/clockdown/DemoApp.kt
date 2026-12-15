@@ -164,7 +164,7 @@ object Demo {
                 "d3", "gurugram", "Startup Summit", "E-Cell", "Main Auditorium", startsAt = at(d(3), 9, 0), endsAt = at(d(3), 17, 0),
                 description = "Founders, investors and a pitch hour. Student passes include lunch.",
                 posterUrl = c + "d/d7/Startup_SouthX_Offical_event_Flyer_._2.jpg/960px-Startup_SouthX_Offical_event_Flyer_._2.jpg",
-                registerUrl = "https://example.com", category = "Tech", price = "₹199",
+                registerUrl = "https://example.com", category = "Tech", price = "₹199", pinnedUntil = at(d(3), 23, 59),
             ),
             CommunityPost(
                 "d4", "gurugram", "Sports Week", "Sports Committee", "Sports Complex", startsAt = at(d(6), 7, 0), endsAt = at(d(6), 18, 0),

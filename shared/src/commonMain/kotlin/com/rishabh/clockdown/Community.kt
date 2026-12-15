@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -198,8 +200,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.eventsList(
             }
         }
     }
-    val featured = shown.first() // pinned ones sort first
-    item { Featured(featured, now, { onOpen(featured) }) }
+    val featured = shown.filter { it.pinned(now) }.take(3) // pinned ones sort first; 2 is usual, 3 the most
+    if (featured.isNotEmpty()) {
+        item { Section("⭐ Featured") }
+        item { Featured(featured, onOpen) }
+    }
     val cats = Community.CATEGORIES.filter { c -> shown.any { it.category == c } }
     if (cats.isNotEmpty()) item {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 16.dp)) {
@@ -207,7 +212,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.eventsList(
             items(cats) { c -> Chip(c, category == c) { onCategory(if (category == c) null else c) } }
         }
     }
-    val rest = shown.filter { it.id != featured.id && (category == null || it.category == category) }
+    val rest = shown.filter { it !in featured && (category == null || it.category == category) }
     val week = rest.filter { it.startsAt - now < 7 * 86_400_000L }
     if (week.isNotEmpty()) {
         item { Section("This week") }
@@ -227,20 +232,48 @@ private fun androidx.compose.foundation.lazy.LazyListScope.eventsList(
     }
 }
 
+/** Pinned events: one or two side by side, three as a bento (one tall on the left, two stacked on the right). */
 @Composable
-private fun Featured(p: CommunityPost, now: Long, onOpen: () -> Unit) {
-    val uri = LocalUriHandler.current
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).clip(RoundedCornerShape(22.dp)).background(C.card).bouncy(onOpen)) {
-        Box {
-            Poster(p.posterUrl, Modifier.fillMaxWidth().height(330.dp), crop = true)
-            Pill(if (p.pinned(now)) "Featured" else Community.inText(p, now), C.amber, C.onAmber, null, Modifier.padding(12.dp))
-        }
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(p.title, color = C.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(shortWhen(p, now) + if (p.venue.isBlank()) "" else " · " + p.venue, color = C.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Featured(posts: List<CommunityPost>, onOpen: (CommunityPost) -> Unit) {
+    val ring = Modifier.clip(RoundedCornerShape(18.dp)).background(C.card)
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(if (posts.size == 3) 290.dp else 300.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (posts.size < 3) posts.forEach { p -> FeaturedCard(p, ring.weight(1f).fillMaxHeight().bouncy { onOpen(p) }) }
+        else {
+            FeaturedTile(posts[0], ring.weight(1.35f).fillMaxHeight().bouncy { onOpen(posts[0]) })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                posts.drop(1).forEach { p -> FeaturedTile(p, ring.weight(1f).fillMaxWidth().bouncy { onOpen(p) }) }
             }
-            if (p.registerUrl.isNotBlank()) AmberButton("Register") { runCatching { uri.openUri(p.registerUrl) } }
+        }
+    }
+}
+
+/** A featured poster with its name, time and Register below. */
+@Composable
+private fun FeaturedCard(p: CommunityPost, modifier: Modifier) {
+    val uri = LocalUriHandler.current
+    Column(modifier.border(1.5.dp, C.amber, RoundedCornerShape(18.dp))) {
+        Poster(p.posterUrl, Modifier.fillMaxWidth().weight(1f), crop = true)
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(p.title, color = C.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(dayName(p) + " · " + clock(localTime(p.startsAt)) + " · " + p.priceText, color = C.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (p.registerUrl.isBlank()) "Details" else "Register",
+                Modifier.padding(top = 7.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.amber)
+                    .clickable { if (p.registerUrl.isNotBlank()) runCatching { uri.openUri(p.registerUrl) } }.padding(vertical = 7.dp),
+                color = C.onAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** A featured poster filling its frame, its name over the bottom (the bento). */
+@Composable
+private fun FeaturedTile(p: CommunityPost, modifier: Modifier) {
+    Box(modifier.border(1.5.dp, C.amber, RoundedCornerShape(18.dp))) {
+        Poster(p.posterUrl, Modifier.fillMaxSize(), crop = true)
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xE00F0F12)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Text(p.title, color = C.text, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(dayName(p) + " · " + p.priceText, color = C.muted, fontSize = 11.sp, maxLines = 1)
         }
     }
 }
