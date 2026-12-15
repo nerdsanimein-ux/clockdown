@@ -274,7 +274,7 @@ fun App(editEventId: Int? = null, bindWidgetId: Int? = null, openAttendance: Boo
             onAdd = { openEditor(it.toTimer()) }, onLoaded = { CommunityAndroid.markSeen(ctx, it) },
             // ponytail: made-up events until the Firebase project exists (debug builds only), so the screen can be tried
             load = if (Community.PROJECT == "FILL_ME") ({ Demo.community() }) else ({ Community.fetch() }),
-            chat = { if (Community.PROJECT == "FILL_ME") Demo.chat(it) else emptyList() },
+            access = remember { CommunityAndroid.chatAccess(ctx) },
         ) else CommunityComingSoon() } else if (tab == 2) LmsTab(
             snap = lms, connected = connected, expired = expired, failure = lmsProblem, refreshing = lmsSyncing || syncing,
             onRefresh = ::refreshLms, onReconnect = { ctx.startActivity(Intent(ctx, LoginActivity::class.java)) }, onChanged = { tick++ }, openCmid = lmsCmid, actions = remember { AndroidLmsActions(ctx) },

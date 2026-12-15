@@ -115,6 +115,14 @@ object IosStore {
         get() = flag("lmsReminders")
         set(v) = d.setBool(v, "lmsReminders")
 
+    /** Live rooms: the chat pass from the chat server, and whether the student agreed to the rooms notice. */
+    var chatToken: String?
+        get() = str("chatToken")
+        set(v) = put("chatToken", v)
+    var chatConsent: Boolean
+        get() = d.boolForKey("chatConsent") // off until the student agrees (unlike the settings above)
+        set(v) = d.setBool(v, "chatConsent")
+
     /** The student's Amizone profile (see IosProfile). */
     var profile: StudentProfile?
         get() = str("profile")?.let(Profile::fromJson)
@@ -129,7 +137,7 @@ object IosStore {
         set(v) = put("communitySeen", v?.joinToString(","))
 
     fun signOut() {
-        listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel", "profile").forEach { d.removeObjectForKey(it) }
+        listOf("ua", "expired", "lastSync", "attendance", "holidays", "lms", "lmsBase", "lmsLabel", "profile", "chatToken").forEach { d.removeObjectForKey(it) }
         cookies = null; lmsCookie = null
         saveEvents(events().filter { it.source == MANUAL })
     }

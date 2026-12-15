@@ -131,6 +131,7 @@ fun IosApp(startTab: Int = 0, openSignIn: Boolean = false, openSettings: Boolean
                             3 -> CommunityTab(
                                 campus ?: profile?.campusId, onCampus = { campus = it; IosStore.communityCampus = it }, debug = IosCommunity.debug,
                                 onAdd = { editing = it.toTimer() }, onLoaded = { IosCommunity.markSeen(it) },
+                                access = IosChat.access,
                             )
                             1 -> AttendanceTab(
                                 attendance, events, connected, expired, attFailure, refreshing = syncing,

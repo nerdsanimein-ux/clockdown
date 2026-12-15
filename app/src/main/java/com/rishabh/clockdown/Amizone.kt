@@ -281,6 +281,7 @@ object AmizoneSync {
         LmsStore.clear(ctx)
         HolidayStore.clear(ctx)
         ProfileStore.clear(ctx)
+        ctx.prefs.edit().remove("chatToken").apply() // the chat pass belongs to this Amizone account
         ctx.prefs.edit().remove("lastSync").remove("lastJson").remove("unconfirmed").remove("sessionExpired").apply()
         AttendanceStore.clear(ctx)
         WorkManager.getInstance(ctx).cancelUniqueWork("amizone")

@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,6 +113,8 @@ fun CommunityTab(
     load: suspend () -> List<CommunityPost>? = { Community.fetch() },
     onLoaded: (List<CommunityPost>) -> Unit = {},
     chat: (String) -> List<ChatMessage> = { emptyList() },
+    /** Live rooms (the chat server); null = the made-up demo chat, nothing sent anywhere. */
+    access: ChatAccess? = null,
 ) = ClockdownTheme(darkTheme = true) {
     var picking by remember { mutableStateOf(campus == null) }
     var posts by remember { mutableStateOf<List<CommunityPost>?>(null) }
@@ -146,7 +150,7 @@ fun CommunityTab(
             open?.let { p -> EventPage(p, now, onBack = { open = null }, onAdd = { onAdd(p) }, onJoin = { room = p }) }
         }
         AnimatedVisibility(room != null, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
-            room?.let { p -> RoomScreen(p, now, remember(p.id) { chat(p.id) }, onBack = { room = null }) }
+            room?.let { p -> RoomScreen(p, now, remember(p.id) { chat(p.id) }, access, onBack = { room = null }) }
         }
     }
 }
@@ -372,7 +376,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.roomsList(shown: List
     val soon = shown.filter { !it.live(now) && it.startsAt - now < 7 * 86_400_000L }
     item { Section("Live now") }
     if (live.isEmpty()) item { Text("No rooms open right now.", Modifier.padding(horizontal = 18.dp), color = C.muted, fontSize = 13.sp) }
-    items(live, key = { "l" + it.id }) { p -> RoomRow(p, "${roomCount(p)} here", true, { onJoin(p) }) }
+    items(live, key = { "l" + it.id }) { p -> RoomRow(p, "Live now · tap to join", true, { onJoin(p) }) }
     if (soon.isNotEmpty()) {
         item { Section("Opens soon") }
         items(soon, key = { "s" + it.id }) { p -> RoomRow(p, "Opens " + shortWhen(p, now), false, { onRemind(p) }) }
@@ -398,20 +402,37 @@ private fun RoomRow(p: CommunityPost, sub: String, live: Boolean, onClick: () ->
     }
 }
 
-/** How many are in a room. ponytail: a stand-in until rooms have a server that counts. */
-private fun roomCount(p: CommunityPost) = 20 + (p.id.hashCode().mod(80))
 
 private val ANIMALS = listOf("🦊" to "Fox", "🦦" to "Otter", "🦉" to "Owl", "🐼" to "Panda", "🐯" to "Tiger", "🐧" to "Penguin", "🐨" to "Koala", "🦁" to "Lion")
 private val MOODS = listOf("Quiet", "Calm", "Wise", "Kind", "Red", "Swift", "Brave", "Sunny")
 private val TINTS = listOf(0xFF993556, 0xFF0F6E56, 0xFF854F0B, 0xFF3C3489, 0xFF185FA5, 0xFF712B13)
 
 @Composable
-private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, onBack: () -> Unit) {
-    val me = remember { MOODS.random() + " " + ANIMALS.random().second }
-    val messages = remember(p.id) { mutableStateListOf<ChatMessage>().apply { addAll(seed) } }
+private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, access: ChatAccess?, onBack: () -> Unit) {
+    var agreed by remember { mutableStateOf(access?.consented() ?: true) }
+    if (!agreed) { ConsentScreen(p, onJoin = { access?.consent(); agreed = true }, onBack = onBack); return }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val live = remember(p.id) { access?.let { LiveRoom(it, p.id, scope) } }
+    androidx.compose.runtime.DisposableEffect(p.id) { live?.start(); onDispose { live?.close() } }
+    // The demo: made-up messages, and what you send stays on this screen.
+    val demoMe = remember { MOODS.random() + " " + ANIMALS.random().second }
+    val demo = remember(p.id) { mutableStateListOf<ChatMessage>().apply { addAll(seed) } }
+    val messages = live?.messages ?: demo
+    val me = live?.me ?: if (live == null) demoMe else "…"
     var draft by remember { mutableStateOf("") }
+    var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     val list = rememberLazyListState()
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
+    LaunchedEffect(live?.notice) { if (live?.notice != null) { kotlinx.coroutines.delay(3500); live.notice = null } }
+    reporting?.let { m ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { reporting = null },
+            title = { Text("Report this message?") },
+            text = { Text("\"${m.text}\"\n\nIf 3 people report it, it's hidden and a moderator looks at it.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { live?.report(m.id); reporting = null }) { Text("Report") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { reporting = null }) { Text("Cancel") } },
+        )
+    }
     Column(Modifier.fillMaxSize().background(C.bg).imePadding()) {
         Row(Modifier.statusBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = C.text) }
@@ -419,19 +440,37 @@ private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, onB
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(p.title, color = C.text, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    (if (p.live(now)) "${roomCount(p)} here · " else "Not open yet · ") + "you're $me",
+                    when {
+                        live == null -> "Demo · you're $me"
+                        live.me == null -> if (live.connecting) "Connecting…" else "Not connected"
+                        else -> "${live.here} here · you're $me"
+                    },
                     color = C.muted, fontSize = 12.sp, maxLines = 1,
                 )
             }
         }
         Text(
-            "📌 Be kind. No names, no numbers. Moderators can see who posts and remove anyone.",
+            "📌 Be kind. No names, no numbers, no links. Long-press a message to report it.",
             Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF26215C)).padding(11.dp),
             color = Color(0xFFCECBF6), fontSize = 12.5.sp,
         )
+        val problem = live?.problem
+        if (problem != null) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("💬", fontSize = 48.sp)
+                Text(problem, Modifier.padding(top = 10.dp), color = C.text, fontSize = 15.sp, textAlign = TextAlign.Center)
+                Pill("Try again", C.amber, C.onAmber, { live.start() }, Modifier.padding(top = 16.dp))
+            }
+            return@Column
+        }
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (messages.isEmpty()) item { Text("No messages yet. Say hi 👋", Modifier.fillMaxWidth().padding(top = 40.dp), color = C.muted, textAlign = TextAlign.Center) }
-            items(messages) { m -> Bubble(m) }
+            if (messages.isEmpty() && live?.connecting != true) item { Text("No messages yet. Say hi 👋", Modifier.fillMaxWidth().padding(top = 40.dp), color = C.muted, textAlign = TextAlign.Center) }
+            items(messages) { m -> Bubble(m, onReport = if (live != null && !m.mine && m.id.isNotEmpty()) ({ reporting = m }) else null) }
+        }
+        live?.notice?.let { Text(it, Modifier.fillMaxWidth().background(C.field).padding(horizontal = 16.dp, vertical = 8.dp), color = C.amber, fontSize = 13.sp) }
+        if (live != null && !live.open) {
+            Text("This room is closed. Messages are deleted a day after the event.", Modifier.fillMaxWidth().background(C.card).padding(16.dp), color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            return@Column
         }
         Row(Modifier.background(C.card).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
@@ -447,7 +486,10 @@ private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, onB
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(C.amber).clickable {
-                    if (draft.isNotBlank()) { messages += ChatMessage(me, draft.trim(), mine = true); draft = "" }
+                    val t = draft.trim()
+                    if (t.isEmpty()) return@clickable
+                    if (live != null) live.send(t) else demo += ChatMessage(me, t, mine = true)
+                    draft = ""
                 },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = C.onAmber, modifier = Modifier.size(20.dp)) }
@@ -455,8 +497,28 @@ private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, onB
     }
 }
 
+/** Before the first room: what joining means (DPDP: a clear notice, and the choice). */
 @Composable
-private fun Bubble(m: ChatMessage) {
+private fun ConsentScreen(p: CommunityPost, onJoin: () -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Text("💬", fontSize = 52.sp)
+        Text("Event rooms", Modifier.padding(top = 10.dp), color = C.text, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        listOf(
+            "Rooms are for Amity students aged 18 and over.",
+            "To keep them safe, Clockdown checks once with Amizone who you are. Your Amizone session is used for that one check and never kept.",
+            "Your enrolment number is stored on Clockdown's chat server, so a moderator can act if someone reports a message.",
+            "Everyone else only sees a random name, like \"Calm Otter\", new in every room.",
+            "Messages are deleted a day after the event. Reported messages are kept for 30 days.",
+        ).forEach { Text("•  $it", Modifier.padding(top = 10.dp), color = Color(0xFFCFCFD6), fontSize = 14.5.sp, lineHeight = 21.sp) }
+        Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill("Join rooms", C.amber, C.onAmber, onJoin, Modifier.height(42.dp))
+            Pill("Not now", C.field, C.text, onBack, Modifier.height(42.dp))
+        }
+    }
+}
+
+@Composable
+private fun Bubble(m: ChatMessage, onReport: (() -> Unit)? = null) {
     if (m.mine) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Text(
             m.text, Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(C.amber).padding(horizontal = 13.dp, vertical = 9.dp),
@@ -470,7 +532,9 @@ private fun Bubble(m: ChatMessage) {
             Column(Modifier.padding(start = 8.dp)) {
                 Text(m.from, color = tint.copy(red = (tint.red + 0.4f).coerceAtMost(1f), green = (tint.green + 0.4f).coerceAtMost(1f), blue = (tint.blue + 0.4f).coerceAtMost(1f)), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    m.text, Modifier.padding(top = 2.dp).widthIn(max = 260.dp).clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)).background(C.field).padding(horizontal = 13.dp, vertical = 9.dp),
+                    m.text, Modifier.padding(top = 2.dp).widthIn(max = 260.dp).clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)).background(C.field)
+                        .then(if (onReport != null) Modifier.pointerInput(m.id) { detectTapGestures(onLongPress = { onReport() }) } else Modifier)
+                        .padding(horizontal = 13.dp, vertical = 9.dp),
                     color = C.text, fontSize = 14.sp,
                 )
             }

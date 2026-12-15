@@ -6,7 +6,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.webkit.WebSettings
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
 
 /** Carried by a new-event notification: open on the Community tab. */
 const val EXTRA_OPEN_COMMUNITY = "openCommunity"
@@ -51,4 +58,23 @@ object CommunityAndroid {
                 .setContentIntent(open).setAutoCancel(true).build())
         }
     }
+
+    private val ws by lazy { OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build() }
+
+    /** Live rooms on Android: OkHttp's WebSocket, the Amizone session for the one-time check, token and consent in prefs. */
+    fun chatAccess(ctx: Context) = ChatAccess(
+        connector = { url, l ->
+            val socket = ws.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) = l.onText(text)
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = l.onClosed(null)
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = l.onClosed(response?.code?.toString() ?: "network")
+            })
+            object : ChatSocket { override fun send(text: String) { socket.send(text) }; override fun close() { socket.close(1000, null) } }
+        },
+        amizone = { Session.cookies(ctx)?.let { it to (Session.userAgent(ctx) ?: WebSettings.getDefaultUserAgent(ctx)) } },
+        token = { ctx.prefs.getString("chatToken", null) },
+        saveToken = { ctx.prefs.edit().putString("chatToken", it).apply() },
+        consented = { ctx.prefs.getBoolean("chatConsent", false) },
+        consent = { ctx.prefs.edit().putBoolean("chatConsent", true).apply() },
+    )
 }

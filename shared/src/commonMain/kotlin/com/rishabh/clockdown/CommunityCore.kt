@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Instant
 
 /** One message in an event room: [from] is the sender's anonymous name ("Calm Otter"). */
-data class ChatMessage(val from: String, val text: String, val mine: Boolean = false)
+data class ChatMessage(val from: String, val text: String, val mine: Boolean = false, val id: String = "", val at: Long = 0)
 
 /** One event in the Community feed, as the moderator posted it (see tools/community). */
 data class CommunityPost(

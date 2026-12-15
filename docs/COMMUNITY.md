@@ -71,6 +71,37 @@ with price, countdown bell and Register. Rooms: live rooms and ones opening soon
 ("Calm Otter"). Rooms have no server yet: messages stay on the phone. Debug builds without a Firebase project show
 the demo events (real free-licensed posters from Wikimedia Commons, loaded over the network).
 
+## Chat rooms (built, free)
+
+A Cloudflare Worker, `tools/community/chat` (deploy: `wrangler deploy` there), at
+`https://clockdown-chat.elocent-mail-inbound.workers.dev`, on the free plan with SQLite Durable Objects.
+
+- **Join:** the first time, the app shows the rooms notice (consent). Then it sends its Amizone session ONCE to
+  `/auth`; the Worker reads Amizone's Home header (enrolment number, campus) and My Profile (date of birth), keeps
+  none of the session, refuses under-18s and banned students, and returns a 30-day chat token. Chat identity = keyed
+  hash of the enrolment number; the number itself sits only in the Directory object, for moderators.
+- **Rooms:** one Durable Object per event, `wss://…/room/<eventId>?token=`. Opens 30 min before the start, read-only
+  after the end, deleted 24 h after the end. Anonymous name per room ("Bold Falcon"), live headcount.
+- **Filters:** phone numbers, emails, links, @handles, slurs/abuse (English and Hinglish, list in `src/index.js`),
+  300 characters, 1 message per 3 s and 20 a minute.
+- **Reports:** long-press a message. 3 different reporters hide it for everyone and send it to the admin page's
+  "Reported messages" (kept 30 days) with the enrolment number. Moderator: Ban 1/7/30 days, Unban, Dismiss.
+- **Moderators:** the admin page sends its Google sign-in (Firebase ID token); the Worker checks it against Google's
+  keys and `MOD_UIDS` in `wrangler.toml`.
+- **Secret:** `TOKEN_SECRET` (random, set with `wrangler secret put`, never written down). Changing it signs everyone
+  out of rooms and gives everyone new names.
+
+### Privacy policy, to publish with the launch
+
+Add to the policy (both copies), and change "Everything Clockdown stores is on your phone":
+
+> **Community and event rooms.** The Community feed is read from Google Firebase; nothing about you is sent to read it.
+> If you choose to join event rooms, Clockdown checks once with Amizone that you are an Amity student aged 18 or over,
+> using your Amizone session for that single check (it is not kept). Your enrolment number and campus are then stored
+> on Clockdown's chat server (Cloudflare) so a moderator can act on reports. Other students only see a random name.
+> Messages are deleted 24 hours after the event; messages reported by other students are kept for 30 days and then
+> deleted. To have your rooms data removed, email support@elocent.com.
+
 ## Later (version 2, not built)
 
 Amizone-verified identity (a server checks the session and gives a Firebase login), event chat on the campus Wi-Fi,
