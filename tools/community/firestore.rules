@@ -10,10 +10,17 @@ service cloud.firestore {
     match /events/{id} {
       allow read: if resource.data.status == 'live' || mod();
       allow create, update: if mod()
-        && request.resource.data.title is string && request.resource.data.title.size() in [1, 120]
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 120
         && request.resource.data.campus in ['gurugram', 'all', 'test']
         && request.resource.data.status in ['live', 'hidden']
         && request.resource.data.startsAt is timestamp;
+      allow delete: if mod();
+    }
+    // Posters (JPEG data URLs, see the admin page): anyone can fetch one by id; only moderators write.
+    match /posters/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if mod() && request.resource.data.data is string && request.resource.data.data.size() < 900000;
       allow delete: if mod();
     }
   }

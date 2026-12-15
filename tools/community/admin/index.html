@@ -59,23 +59,20 @@
   <div id="list"></div>
 </div>
 <script type="module">
-// Fill in from Firebase console → Project settings → Your apps → Web app. These values are public by design:
-// what anyone can do is decided by firestore.rules and storage.rules, not by hiding this.
+// The project's web settings. Public by design: what anyone can do is decided by firestore.rules, not by hiding these.
 const firebaseConfig = {
-  apiKey: "FILL_ME",
-  authDomain: "FILL_ME.firebaseapp.com",
-  projectId: "FILL_ME",
-  storageBucket: "FILL_ME.firebasestorage.app",
-  appId: "FILL_ME",
+  apiKey: "AIzaSyBPsTruspImir3P6h-xZUf4vFZ2AyHZpWk",
+  authDomain: "clockdown-44250.firebaseapp.com",
+  projectId: "clockdown-44250",
+  appId: "1:888332236589:web:7dba1654403a288df185a4",
 };
 const V = "11.0.2";
 const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
 const { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
-const { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, orderBy, Timestamp, serverTimestamp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
-const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-storage.js`);
+const { getFirestore, collection, addDoc, updateDoc, deleteDoc, setDoc, doc, getDoc, getDocs, query, orderBy, Timestamp, serverTimestamp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app), db = getFirestore(app), storage = getStorage(app);
+const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const form = $("form");
 let editing = null; // the event being edited: {id, data}
@@ -115,7 +112,7 @@ function render() {
   if (!events.length) { list.textContent = "Nothing posted yet."; return; }
   for (const { id, data } of events) {
     const card = document.createElement("div"); card.className = "card" + (data.status === "live" ? "" : " hidden");
-    if (data.posterUrl) { const img = document.createElement("img"); img.src = data.posterUrl; img.alt = ""; card.append(img); }
+    if (data.posterUrl?.startsWith("fs:")) { const img = document.createElement("img"); img.alt = ""; card.append(img); getDoc(doc(db, "posters", data.posterUrl.slice(3))).then(p => { if (p.exists()) img.src = p.data().data; }); }
     const body = document.createElement("div");
     const t = document.createElement("strong"); t.textContent = data.title;
     const meta = document.createElement("div"); meta.className = "meta";
@@ -127,7 +124,7 @@ function render() {
     btn(data.status === "live" ? "Hide" : "Show", async () => { await updateDoc(doc(db, "events", id), { status: data.status === "live" ? "hidden" : "live" }); load(); });
     btn("Delete", async () => {
       if (!confirm(`Delete "${data.title}" for good?`)) return;
-      if (data.posterPath) await deleteObject(ref(storage, data.posterPath)).catch(() => {});
+      if (data.posterUrl?.startsWith("fs:")) await deleteDoc(doc(db, "posters", data.posterUrl.slice(3))).catch(() => {});
       await deleteDoc(doc(db, "events", id)); load();
     });
     body.append(t, meta, actions); card.append(body); list.append(card);
@@ -149,13 +146,15 @@ function resetForm() {
   $("formTitle").textContent = "New event"; $("save").textContent = "Post"; $("cancel").hidden = true;
 }
 
-// Posters are shrunk to at most 1080 px wide (JPEG) so students' phones load them fast.
+// Posters live in Firestore itself (the free plan has no file storage): shrunk to at most 1080 px wide as a JPEG
+// data URL, lowering quality until it is under ~600 KB (a Firestore document holds at most 1 MB).
 async function shrink(file) {
   const img = await createImageBitmap(file);
   const scale = Math.min(1, 1080 / img.width);
   const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
+  for (const q of [0.82, 0.7, 0.58, 0.45, 0.35]) { const url = c.toDataURL("image/jpeg", q); if (url.length < 600_000) return url; }
+  throw new Error("That poster is too detailed to fit. Try a smaller image.");
 }
 
 form.onsubmit = async ev => {
@@ -177,13 +176,13 @@ form.onsubmit = async ev => {
     };
     const file = form.poster.files[0];
     if (file) {
-      const path = `posters/${Date.now()}.jpg`;
-      await uploadBytes(ref(storage, path), await shrink(file), { contentType: "image/jpeg" });
-      data.posterPath = path; data.posterUrl = await getDownloadURL(ref(storage, path));
-      if (editing?.data.posterPath) await deleteObject(ref(storage, editing.data.posterPath)).catch(() => {});
+      const id = String(Date.now());
+      await setDoc(doc(db, "posters", id), { data: await shrink(file) });
+      data.posterUrl = "fs:" + id;
+      if (editing?.data.posterUrl?.startsWith("fs:")) await deleteDoc(doc(db, "posters", editing.data.posterUrl.slice(3))).catch(() => {});
     }
     if (editing) await updateDoc(doc(db, "events", editing.id), data);
-    else await addDoc(collection(db, "events"), { ...data, posterUrl: data.posterUrl || "", posterPath: data.posterPath || "", status: "live", createdAt: serverTimestamp() });
+    else await addDoc(collection(db, "events"), { ...data, posterUrl: data.posterUrl || "", status: "live", createdAt: serverTimestamp() });
     say(editing ? "Saved." : "Posted. Students see it next time the app checks.");
     resetForm(); load();
   } catch (e) { say("Couldn't save: " + e.message); }

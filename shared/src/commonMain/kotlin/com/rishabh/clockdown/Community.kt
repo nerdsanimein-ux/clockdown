@@ -566,7 +566,7 @@ private val posterCache = mutableMapOf<String, ImageBitmap>()
 @Composable
 private fun Poster(url: String, modifier: Modifier, crop: Boolean) {
     val img by produceState(posterCache[url], url) {
-        if (value == null && url.isNotBlank()) value = httpFetch(url)?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }?.also { posterCache[url] = it }
+        if (value == null && url.isNotBlank()) value = Community.posterBytes(url)?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }?.also { posterCache[url] = it }
     }
     val bmp = img
     when {

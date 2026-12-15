@@ -50,7 +50,7 @@ object Community {
     /** On in release builds from launch day. Until then the tab shows only in debug builds. */
     const val LIVE = false
     /** The Firebase project (Firebase console → Project settings). */
-    const val PROJECT = "FILL_ME"
+    const val PROJECT = "clockdown-44250"
 
     /** Campuses a student can pick ("other" sees only All Amity posts). */
     val CAMPUSES = listOf("gurugram" to "Amity Gurugram", "other" to "Another Amity campus")
@@ -78,6 +78,15 @@ object Community {
     /** Every live post, or null if the feed couldn't be read (offline, or the project isn't set up yet). */
     suspend fun fetch(): List<CommunityPost>? =
         if (PROJECT == "FILL_ME") null else httpFetch(url, QUERY)?.decodeToString()?.let { runCatching { parse(it) }.getOrNull() }
+
+    /** A poster's bytes: "fs:<id>" is a JPEG data URL in Firestore's posters collection (free plan); else a web address. */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    suspend fun posterBytes(url: String): ByteArray? {
+        if (!url.startsWith("fs:")) return httpFetch(url)
+        val json = httpFetch("https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/posters/${url.drop(3)}")?.decodeToString() ?: return null
+        val data = runCatching { Json.parseToJsonElement(json).jsonObject["fields"]!!.jsonObject["data"]!!.jsonObject["stringValue"]!!.jsonPrimitive.content }.getOrNull() ?: return null
+        return runCatching { kotlin.io.encoding.Base64.decode(data.substringAfter("base64,")) }.getOrNull()
+    }
 
     /** Firestore's runQuery answer: a JSON array of {document: {name, fields}} (plus a bare {readTime} when nothing matched). */
     fun parse(json: String): List<CommunityPost> = Json.parseToJsonElement(json).jsonArray.mapNotNull { row ->
