@@ -93,12 +93,12 @@ fun ProfileScreen(p: StudentProfile, att: AttSnapshot?, settings: AttSettings, r
     Surface(Modifier.fillMaxSize(), color = c.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // The cover, with two soft circles.
-            Box(Modifier.fillMaxWidth().height(170.dp).background(c.primary)) {
+            Box(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().height(160.dp).clip(RoundedCornerShape(28.dp)).background(c.primary)) {
                 Canvas(Modifier.fillMaxSize()) {
                     drawCircle(Color.White.copy(alpha = 0.16f), radius = size.width * 0.34f, center = Offset(size.width * 0.92f, size.height * 0.05f))
-                    drawCircle(Color(0xFFFAC775).copy(alpha = 0.85f), radius = size.width * 0.2f, center = Offset(size.width * 0.02f, size.height * 1.05f))
+                    drawCircle(Color(0xFFFAC775).copy(alpha = 0.9f), radius = size.height * 0.42f, center = Offset(size.width * 0.06f, size.height * 1.0f))
                 }
-                Row(Modifier.statusBarsPadding().padding(4.dp).fillMaxWidth()) {
+                Row(Modifier.padding(4.dp).fillMaxWidth()) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.onPrimary) }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onRefresh, enabled = !refreshing) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = c.onPrimary) }
