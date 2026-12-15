@@ -66,7 +66,7 @@ object CommunityAndroid {
         connector = { url, l ->
             val socket = ws.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) = l.onText(text)
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = l.onClosed(null)
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); l.onClosed(if (code == 1000) null else code.toString()) }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = l.onClosed(response?.code?.toString() ?: "network")
             })
             object : ChatSocket { override fun send(text: String) { socket.send(text) }; override fun close() { socket.close(1000, null) } }

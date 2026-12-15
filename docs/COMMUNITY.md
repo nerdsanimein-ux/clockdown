@@ -1,7 +1,7 @@
 # Community (version 1): campus events feed
 
-A read-only feed of campus events, posted by a moderator. Students never sign in and the app sends nothing about them:
-it only reads. That keeps DPDP and the store privacy labels simple ("Data Not Collected").
+A feed of campus events posted by a moderator, plus live event rooms. Reading the feed needs no sign-in and sends
+nothing about the student. Joining rooms is opt-in and does collect data (enrolment number, messages): see "Chat rooms".
 
 ## How it fits together
 
@@ -59,8 +59,10 @@ Clockdown app (Android + iPhone, shared screen) ◄──reads──┘
 ## Launch day
 
 - Set `Community.LIVE = true`. Until then release builds keep the "Coming soon" tab on Android and no tab on iPhone.
-- Update the privacy policy: the app now reads the Community feed from Google Firebase (Google sees the phone's IP
-  address, as with any website); still nothing about students is collected. Play's data safety form stays "no data collected".
+- Publish the privacy policy section below (both copies).
+- **Play data safety form and App Store privacy labels must change:** rooms collect an identifier (enrolment number,
+  linked to the student) and user content (messages), for app functionality and safety, not shared, deletable on
+  request. "No data collected" is no longer true once rooms ship.
 
 ## Look
 
@@ -68,8 +70,8 @@ Always dark with an amber accent, posters first (clubs send 4:5 Instagram poster
 the top. Events: "Live now" strip, the featured poster with Register, category chips, "This week" poster row, "All
 upcoming" list. Tapping an event opens its page: the whole poster uncropped, details, and a bar fixed at the bottom
 with price, countdown bell and Register. Rooms: live rooms and ones opening soon; a room is an anonymous chat
-("Calm Otter"). Rooms have no server yet: messages stay on the phone. Debug builds without a Firebase project show
-the demo events (real free-licensed posters from Wikimedia Commons, loaded over the network).
+("Calm Otter"). The demo (App Store review, "See a demo") shows made-up events with real free-licensed Wikimedia
+Commons posters and a made-up chat that never leaves the phone.
 
 ## Chat rooms (built, free)
 
@@ -88,8 +90,17 @@ A Cloudflare Worker, `tools/community/chat` (deploy: `wrangler deploy` there), a
   "Reported messages" (kept 30 days) with the enrolment number. Moderator: Ban 1/7/30 days, Unban, Dismiss.
 - **Moderators:** the admin page sends its Google sign-in (Firebase ID token); the Worker checks it against Google's
   keys and `MOD_UIDS` in `wrangler.toml`.
-- **Secret:** `TOKEN_SECRET` (random, set with `wrangler secret put`, never written down). Changing it signs everyone
-  out of rooms and gives everyone new names.
+- **Secrets:** `TOKEN_SECRET` (signs chat passes and names; changing it signs everyone out of rooms) and `UID_SECRET`
+  (turns enrolment numbers into chat identities; never change it, or bans and reports lose their owners). Both random,
+  set with `wrangler secret put`, never written down.
+- **Hardening (red-team, 15 Dec 2026):** rate limit per person across connections, at most 2 connections per person,
+  headcount of people, unique names per room, campus enforced, every report reaches the moderator (3 hide it), report
+  limit 5/hour, bans checked on join/post/report, /auth limited to 6 tries per 10 minutes per address, moderator can
+  close a room, Dismiss shows a hidden message again, "Forget a student", enrolment records deleted 90 days after last
+  use, chat pass lasts 7 days. Checks: `node filter-test.mjs src/index.js` and `node redteam.mjs <tokenFile> <eventId>`.
+- **Known limits (accepted):** the free quotas (Firestore 50k reads/day, Workers 100k requests/day) can be exhausted
+  by someone hammering them; the Spark plan never bills, it just stops until the daily reset. The chat pass travels in
+  the WebSocket URL over TLS (not logged by us).
 
 ### Privacy policy, to publish with the launch
 

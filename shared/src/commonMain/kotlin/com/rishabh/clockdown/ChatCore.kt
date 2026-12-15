@@ -60,7 +60,7 @@ object Chat {
         "age" -> "Couldn't confirm your age from Amizone, so rooms aren't available yet."
         "banned" -> "You can't join rooms for now: a moderator paused your access."
         "blocked" -> "Couldn't check with Amizone right now. Try again in a bit."
-        "closed" -> "This room isn't open."
+        "closed" -> "This room isn't open, or it's for another campus."
         else -> "Couldn't connect. Check your internet and try again."
     }
 }
@@ -74,6 +74,8 @@ class LiveRoom(private val access: ChatAccess, private val eventId: String, priv
     var problem by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var connecting by mutableStateOf(true)
+    /** Goes up each time one of my messages is posted (the server echoed it): the screen then clears the text box. */
+    var posted by mutableIntStateOf(0)
     private var socket: ChatSocket? = null
     private var retried = false
 
@@ -93,6 +95,8 @@ class LiveRoom(private val access: ChatAccess, private val eventId: String, priv
                     scope.launch {
                         connecting = false
                         if (error == null) return@launch
+                        if (error == "4001") { open = false; notice = "This room was closed."; return@launch }
+                        if (error == "4000") { notice = "This room is open on another device."; return@launch }
                         // An expired or refused token: get a new one once.
                         if (error == "401" && !retried) { retried = true; access.saveToken(null); start() }
                         else if (error == "403") problem = Chat.problem("closed")
@@ -113,7 +117,7 @@ class LiveRoom(private val access: ChatAccess, private val eventId: String, priv
                 messages.clear()
                 o["history"]?.jsonArray?.forEach { m -> message(m.jsonObject)?.let { messages += it } }
             }
-            "msg" -> message(o)?.let { messages += it }
+            "msg" -> message(o)?.let { messages += it; if (it.mine) posted++ }
             "here" -> here = s("n")?.toIntOrNull() ?: here
             "hide" -> messages.removeAll { it.id == s("id") }
             "err" -> notice = s("text")

@@ -45,7 +45,12 @@ private class IosChatSocket(url: String, private val l: ChatListener) : ChatSock
     private fun receive() {
         task.receiveMessageWithCompletionHandler { message, error ->
             if (error != null) {
-                if (!closed) { closed = true; val code = (task.response as? platform.Foundation.NSHTTPURLResponse)?.statusCode?.toInt(); l.onClosed(code?.takeIf { it >= 400 }?.toString() ?: "network") }
+                if (!closed) {
+                    closed = true
+                    val http = (task.response as? platform.Foundation.NSHTTPURLResponse)?.statusCode?.toInt()
+                    val ws = task.closeCode.toInt()
+                    l.onClosed(when { ws >= 4000 -> ws.toString(); http != null && http >= 400 -> http.toString(); else -> "network" })
+                }
                 return@receiveMessageWithCompletionHandler
             }
             message?.string?.let(l::onText)

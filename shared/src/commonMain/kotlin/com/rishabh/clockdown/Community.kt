@@ -403,7 +403,9 @@ private fun RoomRow(p: CommunityPost, sub: String, live: Boolean, onClick: () ->
 }
 
 
-private val ANIMALS = listOf("🦊" to "Fox", "🦦" to "Otter", "🦉" to "Owl", "🐼" to "Panda", "🐯" to "Tiger", "🐧" to "Penguin", "🐨" to "Koala", "🦁" to "Lion")
+// The chat server's animals (tools/community/chat): keep the two lists the same.
+private val ANIMALS = listOf("🦊" to "Fox", "🦦" to "Otter", "🦉" to "Owl", "🐼" to "Panda", "🐯" to "Tiger", "🐧" to "Penguin", "🐨" to "Koala", "🦁" to "Lion",
+    "🐬" to "Dolphin", "🦅" to "Falcon", "🐰" to "Rabbit", "🦌" to "Deer", "🐻" to "Bear", "🦅" to "Hawk", "🦭" to "Seal", "🐱" to "Lynx")
 private val MOODS = listOf("Quiet", "Calm", "Wise", "Kind", "Red", "Swift", "Brave", "Sunny")
 private val TINTS = listOf(0xFF993556, 0xFF0F6E56, 0xFF854F0B, 0xFF3C3489, 0xFF185FA5, 0xFF712B13)
 
@@ -423,6 +425,7 @@ private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, acc
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     val list = rememberLazyListState()
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
+    LaunchedEffect(live?.posted) { if ((live?.posted ?: 0) > 0) draft = "" }
     LaunchedEffect(live?.notice) { if (live?.notice != null) { kotlinx.coroutines.delay(3500); live.notice = null } }
     reporting?.let { m ->
         androidx.compose.material3.AlertDialog(
@@ -488,8 +491,8 @@ private fun RoomScreen(p: CommunityPost, now: Long, seed: List<ChatMessage>, acc
                 Modifier.size(46.dp).clip(CircleShape).background(C.amber).clickable {
                     val t = draft.trim()
                     if (t.isEmpty()) return@clickable
-                    if (live != null) live.send(t) else demo += ChatMessage(me, t, mine = true)
-                    draft = ""
+                    // Live: the box empties once the server posts it, so a blocked message keeps its words to edit.
+                    if (live != null) live.send(t) else { demo += ChatMessage(me, t, mine = true); draft = "" }
                 },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = C.onAmber, modifier = Modifier.size(20.dp)) }

@@ -60,6 +60,9 @@
   <h2>Reported messages</h2>
   <p class="meta" style="font-size:.85rem;opacity:.75">Hidden after 3 reports. Kept 30 days. Only you see the enrolment number.</p>
   <div id="reports"></div>
+  <h2>Forget a student</h2>
+  <p class="meta" style="font-size:.85rem;opacity:.75">When a student asks to have their rooms data removed (DPDP): their enrolment record and reports go.</p>
+  <p><input id="forgetId" placeholder="Enrolment number" style="max-width:260px"> <button class="plain" id="forgetBtn">Forget</button></p>
 </div>
 <script type="module">
 // The project's web settings. Public by design: what anyone can do is decided by firestore.rules, not by hiding these.
@@ -99,6 +102,11 @@ async function chat(path, body) {
   const r = await fetch(CHAT + path, { method: body ? "POST" : "GET", headers: { authorization: "Bearer " + await auth.currentUser.getIdToken(), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   return r.json();
 }
+$("forgetBtn").onclick = async () => {
+  const e = $("forgetId").value.trim(); if (!e) return;
+  if (!confirm("Remove " + e + "'s rooms data?")) return;
+  const r = await chat("/mod/forget", { enrolment: e }); say(r.ok ? "Forgotten." : "Couldn't: " + (r.error || "")); $("forgetId").value = ""; loadReports();
+};
 async function loadReports() {
   const box = $("reports"); box.replaceChildren();
   let list;
@@ -111,12 +119,12 @@ async function loadReports() {
     const t = document.createElement("strong"); t.textContent = "\u201c" + r.text + "\u201d";
     const meta = document.createElement("div"); meta.className = "meta";
     const banned = r.bannedUntil > Date.now() ? " · BANNED until " + new Date(r.bannedUntil).toLocaleString("en-IN") : "";
-    meta.textContent = `${r.name} = ${r.enrolment || "?"} (${r.campus || "?"}) · ${r.reports} reports · in "${r.title}" · ${new Date(r.ts).toLocaleString("en-IN")}${banned}`;
+    meta.textContent = `${r.name} = ${r.enrolment || "?"} (${r.campus || "?"}) · ${r.reports} report${r.reports === 1 ? "" : "s"}${r.hidden ? " · HIDDEN" : ""} · in "${r.title}" · ${new Date(r.ts).toLocaleString("en-IN")}${banned}`;
     const actions = document.createElement("div"); actions.className = "actions";
     const btn = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.onclick = async () => { await fn(); loadReports(); }; actions.append(b); };
     for (const d of [1, 7, 30]) btn(`Ban ${d}d`, () => chat("/mod/ban", { uid: r.uid, days: d }));
     if (banned) btn("Unban", () => chat("/mod/unban", { uid: r.uid }));
-    btn("Dismiss", () => chat("/mod/dismiss", { key: r.key }));
+    btn(r.hidden ? "Dismiss (show it again)" : "Dismiss", () => chat("/mod/dismiss", { key: r.key }));
     body.append(t, meta, actions); card.append(body); box.append(card);
   }
 }
@@ -153,6 +161,7 @@ function render() {
     const actions = document.createElement("div"); actions.className = "actions";
     const btn = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.onclick = fn; actions.append(b); };
     btn("Edit", () => startEdit(id, data));
+    btn("Close room", async () => { if (confirm(`Close the chat room for "${data.title}"? Everyone in it is disconnected.`)) { await chat("/mod/close", { room: id }); say("Room closed."); } });
     btn(data.status === "live" ? "Hide" : "Show", async () => { await updateDoc(doc(db, "events", id), { status: data.status === "live" ? "hidden" : "live" }); load(); });
     btn("Delete", async () => {
       if (!confirm(`Delete "${data.title}" for good?`)) return;
@@ -208,8 +217,8 @@ form.onsubmit = async ev => {
     };
     const file = form.poster.files[0];
     if (file) {
-      const id = String(Date.now());
-      await setDoc(doc(db, "posters", id), { data: await shrink(file) });
+      const id = crypto.randomUUID(); // not guessable
+      await setDoc(doc(db, "posters", id), { data: await shrink(file), deleteAt: data.deleteAt });
       data.posterUrl = "fs:" + id;
       if (editing?.data.posterUrl?.startsWith("fs:")) await deleteDoc(doc(db, "posters", editing.data.posterUrl.slice(3))).catch(() => {});
     }
