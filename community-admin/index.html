@@ -57,6 +57,9 @@
   <div id="msg"></div>
   <h2>Posted</h2>
   <div id="list"></div>
+  <h2>Reported messages</h2>
+  <p class="meta" style="font-size:.85rem;opacity:.75">Hidden after 3 reports. Kept 30 days. Only you see the enrolment number.</p>
+  <div id="reports"></div>
 </div>
 <script type="module">
 // The project's web settings. Public by design: what anyone can do is decided by firestore.rules, not by hiding these.
@@ -87,7 +90,36 @@ onAuthStateChanged(auth, async user => {
   if (!user) return;
   $("who").textContent = user.email;
   await load();
+  await loadReports();
 });
+
+// Chat moderation (tools/community/chat): the server checks this Google sign-in and that its uid is a moderator.
+const CHAT = "https://clockdown-chat.elocent-mail-inbound.workers.dev";
+async function chat(path, body) {
+  const r = await fetch(CHAT + path, { method: body ? "POST" : "GET", headers: { authorization: "Bearer " + await auth.currentUser.getIdToken(), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  return r.json();
+}
+async function loadReports() {
+  const box = $("reports"); box.replaceChildren();
+  let list;
+  try { list = await chat("/mod/reports"); } catch (e) { box.textContent = "Couldn't load reports: " + e.message; return; }
+  if (!Array.isArray(list)) { box.textContent = list.error || "Couldn't load reports."; return; }
+  if (!list.length) { box.textContent = "Nothing reported."; return; }
+  for (const r of list) {
+    const card = document.createElement("div"); card.className = "card";
+    const body = document.createElement("div");
+    const t = document.createElement("strong"); t.textContent = "\u201c" + r.text + "\u201d";
+    const meta = document.createElement("div"); meta.className = "meta";
+    const banned = r.bannedUntil > Date.now() ? " · BANNED until " + new Date(r.bannedUntil).toLocaleString("en-IN") : "";
+    meta.textContent = `${r.name} = ${r.enrolment || "?"} (${r.campus || "?"}) · ${r.reports} reports · in "${r.title}" · ${new Date(r.ts).toLocaleString("en-IN")}${banned}`;
+    const actions = document.createElement("div"); actions.className = "actions";
+    const btn = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.onclick = async () => { await fn(); loadReports(); }; actions.append(b); };
+    for (const d of [1, 7, 30]) btn(`Ban ${d}d`, () => chat("/mod/ban", { uid: r.uid, days: d }));
+    if (banned) btn("Unban", () => chat("/mod/unban", { uid: r.uid }));
+    btn("Dismiss", () => chat("/mod/dismiss", { key: r.key }));
+    body.append(t, meta, actions); card.append(body); box.append(card);
+  }
+}
 
 function say(text) { $("msg").textContent = text; }
 
