@@ -26,7 +26,9 @@
   <strong>In short:</strong> your Amizone login, timetable, attendance and LMS data stay on your phone. Clockdown has no
   account of its own, shows no ads, and never sells or shares your data. The only things that leave your phone for the
   developer are optional crash reports and an optional anonymous version count on Android, and you can switch both off in
-  Settings. On iPhone, nothing leaves your phone for the developer at all.
+  Settings. On iPhone, nothing leaves your phone for the developer unless you join Community event rooms. Event rooms are
+  optional: if you join them, your enrolment number and campus are kept on Clockdown's chat server so a moderator can act
+  on reports, and your messages are deleted a day after the event.
 </div>
 
 <h2>Who we are</h2>
@@ -61,10 +63,33 @@ your own login, and only to show you your own data.</p>
 <p>Using your sign-in, Clockdown reads from Amizone and from Amity's LMS (alms06.amizone.net):</p>
 <ul>
   <li>your timetable, attendance and holiday calendar;</li>
+  <li>your profile: name, photo, enrolment number, campus, date of birth, fee due and its dates, library user ID and Amity
+      email address (never the passwords Amizone shows for your library or email);</li>
   <li>your LMS courses, assignments, deadlines, announcements, course files and course leaderboards.</li>
 </ul>
 <p>This data is stored <strong>only on your phone</strong>, to show it in the app and its widgets and to set your alarms and
 reminders. It is not sent to the developer or to anyone else.</p>
+
+<h2>Community</h2>
+<p><strong>The events feed.</strong> The Community tab shows campus events posted by Clockdown's moderators. The app reads
+them from Google Firebase; nothing about you is sent to read them. Your campus is worked out on your phone from your
+Amizone profile, or you pick it yourself.</p>
+<p><strong>Event rooms (optional).</strong> Each event can have a chat room while it is on. If you choose to join rooms:</p>
+<ul>
+  <li>Rooms are for Amity students aged 18 and over.</li>
+  <li>The first time, Clockdown sends your Amizone session once to Clockdown's chat server (run on Cloudflare), which uses it
+      to check with Amizone your enrolment number, campus and date of birth. The session is used for that single check and
+      <strong>not kept</strong>; your date of birth is not kept either.</li>
+  <li>Your <strong>enrolment number and campus</strong> are kept on the chat server so a moderator can act if someone
+      reports a message (for example, pause your access). They are deleted 90 days after you last joined a room, unless
+      your access is paused.</li>
+  <li>Other students only see a random name such as "Calm Otter", different in every room. They never see your enrolment
+      number or your Amizone details.</li>
+  <li>Messages are filtered (no phone numbers, emails, links or handles) and are <strong>deleted a day after the event
+      ends</strong>. Messages that other students report are kept for 30 days for review, then deleted.</li>
+  <li>To have your rooms data removed, email <a href="mailto:support@elocent.com">support@elocent.com</a> with your enrolment
+      number.</li>
+</ul>
 
 <h2>Camera and files</h2>
 <p>If you use the page scanner to submit an assignment, the camera is used to photograph pages, which are turned into a PDF
@@ -85,6 +110,8 @@ The number is not tied to you, your phone or your Amizone account. Turn it off i
 
 <h2>Other services the app talks to</h2>
 <ul>
+  <li><strong>Google Firebase</strong>, which stores the Community events feed and the moderators' posting page.</li>
+  <li><strong>Cloudflare</strong>, which runs the event rooms' chat server (only if you join rooms).</li>
   <li><strong>Google Play</strong> or Apple's <strong>App Store</strong>, to install and update the app (covered by their own privacy policies).</li>
   <li><strong>YouTube</strong> and other websites, only when you open a video or link your teacher added to a course.</li>
   <li>Copies of the app downloaded from GitHub (outside Google Play) also check GitHub for new versions.</li>
@@ -93,7 +120,7 @@ The number is not tied to you, your phone or your Amizone account. Turn it off i
 <h2>What we don't do</h2>
 <ul>
   <li>No ads and no advertising or analytics trackers.</li>
-  <li>No selling or sharing of your data with anyone.</li>
+  <li>No selling of your data, and no sharing it with anyone except as needed to run the services above.</li>
   <li>No location, contacts, microphone or call-log access.</li>
 </ul>
 
