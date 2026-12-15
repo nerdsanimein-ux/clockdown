@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Clockdown Community: moderator</title>
+<style>
+  :root { color-scheme: light dark; --accent: #6750a4; }
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; font-size: .9rem; }
+  input, select, textarea, button { font: inherit; box-sizing: border-box; }
+  input:not([type=checkbox]), select, textarea { width: 100%; padding: 8px; border: 1px solid #8886; border-radius: 8px; background: transparent; color: inherit; }
+  textarea { min-height: 110px; }
+  .row { display: flex; gap: 12px; } .row > div { flex: 1; }
+  button { padding: 9px 16px; border-radius: 20px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.plain { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .5; }
+  .card { border: 1px solid #8884; border-radius: 12px; padding: 12px; margin: 10px 0; display: flex; gap: 12px; }
+  .card img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+  .card .meta { font-size: .85rem; opacity: .75; }
+  .card .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .card .actions button { padding: 4px 12px; font-size: .85rem; }
+  .hidden { opacity: .5; }
+  #msg { margin: 10px 0; font-weight: 600; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-weight: 400; }
+</style>
+</head>
+<body>
+<h1>Clockdown Community</h1>
+<div id="out"><button id="signin">Sign in with Google</button></div>
+<div id="in" hidden>
+  <p><span id="who"></span> · <button class="plain" id="signout">Sign out</button></p>
+  <form id="form">
+    <h2 id="formTitle">New event</h2>
+    <label>Campus</label>
+    <select name="campus"><option value="gurugram">Amity Gurugram</option><option value="all">All Amity (every campus)</option><option value="test">Test (debug builds only)</option></select>
+    <label>Title</label><input name="title" maxlength="120" required>
+    <label>Organiser</label><input name="organiser" maxlength="80" placeholder="e.g. Coding Club">
+    <div class="row">
+      <div><label>Starts</label><input name="startsAt" type="datetime-local" required></div>
+      <div><label>Ends (optional)</label><input name="endsAt" type="datetime-local"></div>
+    </div>
+    <div class="row">
+      <div><label>Category</label><select name="category"><option value="">None</option><option>Fests</option><option>Music</option><option>Tech</option><option>Sports</option><option>Arts</option><option>Workshops</option></select></div>
+      <div><label>Price (blank = Free)</label><input name="price" maxlength="30" placeholder="₹199"></div>
+    </div>
+    <label>Venue</label><input name="venue" maxlength="80" placeholder="e.g. Auditorium, Block E">
+    <label>Description</label><textarea name="description" maxlength="2000"></textarea>
+    <label>Registration link (optional)</label><input name="registerUrl" type="url" placeholder="https://…">
+    <label>Poster (optional)</label><input name="poster" type="file" accept="image/*">
+    <label>Featured until (optional, paid: the big poster at the top)</label><input name="pinnedUntil" type="date">
+    <label class="check"><input name="notify" type="checkbox" checked> Notify students (the app checks every couple of hours)</label>
+    <p><button id="save">Post</button> <button type="button" class="plain" id="cancel" hidden>Cancel edit</button></p>
+  </form>
+  <div id="msg"></div>
+  <h2>Posted</h2>
+  <div id="list"></div>
+</div>
+<script type="module">
+// The project's web settings. Public by design: what anyone can do is decided by firestore.rules, not by hiding these.
+const firebaseConfig = {
+  apiKey: "AIzaSyBPsTruspImir3P6h-xZUf4vFZ2AyHZpWk",
+  authDomain: "clockdown-44250.firebaseapp.com",
+  projectId: "clockdown-44250",
+  appId: "1:888332236589:web:7dba1654403a288df185a4",
+};
+const V = "11.0.2";
+const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+const { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
+const { getFirestore, collection, addDoc, updateDoc, deleteDoc, setDoc, doc, getDoc, getDocs, query, orderBy, Timestamp, serverTimestamp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const form = $("form");
+let editing = null; // the event being edited: {id, data}
+let events = [];
+
+$("signin").onclick = () => signInWithPopup(auth, new GoogleAuthProvider());
+$("signout").onclick = () => signOut(auth);
+$("cancel").onclick = () => resetForm();
+
+onAuthStateChanged(auth, async user => {
+  $("out").hidden = !!user; $("in").hidden = !user;
+  if (!user) return;
+  $("who").textContent = user.email;
+  await load();
+});
+
+function say(text) { $("msg").textContent = text; }
+
+async function load() {
+  try {
+    const snap = await getDocs(query(collection(db, "events"), orderBy("startsAt", "desc")));
+    events = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+    render();
+  } catch (e) {
+    form.hidden = true;
+    say(e.code === "permission-denied"
+      ? `This account isn't a moderator yet. In the Firebase console, add a document with this ID to the "moderators" collection: ${auth.currentUser.uid}`
+      : "Couldn't load: " + e.message);
+  }
+}
+
+const local = ts => ts ? new Date(ts.toMillis() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+const shown = ts => ts ? ts.toDate().toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+
+function render() {
+  const list = $("list"); list.replaceChildren();
+  if (!events.length) { list.textContent = "Nothing posted yet."; return; }
+  for (const { id, data } of events) {
+    const card = document.createElement("div"); card.className = "card" + (data.status === "live" ? "" : " hidden");
+    if (data.posterUrl?.startsWith("fs:")) { const img = document.createElement("img"); img.alt = ""; card.append(img); getDoc(doc(db, "posters", data.posterUrl.slice(3))).then(p => { if (p.exists()) img.src = p.data().data; }); }
+    const body = document.createElement("div");
+    const t = document.createElement("strong"); t.textContent = data.title;
+    const meta = document.createElement("div"); meta.className = "meta";
+    const pinned = data.pinnedUntil && data.pinnedUntil.toMillis() > Date.now();
+    meta.textContent = [shown(data.startsAt), data.venue, data.campus, data.status === "live" ? "" : "HIDDEN", pinned ? "⭐ featured" : "", data.category, data.price].filter(Boolean).join(" · ");
+    const actions = document.createElement("div"); actions.className = "actions";
+    const btn = (label, fn) => { const b = document.createElement("button"); b.className = "plain"; b.textContent = label; b.onclick = fn; actions.append(b); };
+    btn("Edit", () => startEdit(id, data));
+    btn(data.status === "live" ? "Hide" : "Show", async () => { await updateDoc(doc(db, "events", id), { status: data.status === "live" ? "hidden" : "live" }); load(); });
+    btn("Delete", async () => {
+      if (!confirm(`Delete "${data.title}" for good?`)) return;
+      if (data.posterUrl?.startsWith("fs:")) await deleteDoc(doc(db, "posters", data.posterUrl.slice(3))).catch(() => {});
+      await deleteDoc(doc(db, "events", id)); load();
+    });
+    body.append(t, meta, actions); card.append(body); list.append(card);
+  }
+}
+
+function startEdit(id, data) {
+  editing = { id, data };
+  for (const k of ["campus", "title", "organiser", "venue", "description", "registerUrl", "category", "price"]) form[k].value = data[k] || "";
+  form.startsAt.value = local(data.startsAt); form.endsAt.value = local(data.endsAt);
+  form.pinnedUntil.value = data.pinnedUntil ? local(data.pinnedUntil).slice(0, 10) : "";
+  form.notify.checked = !!data.notify;
+  $("formTitle").textContent = "Edit event"; $("save").textContent = "Save"; $("cancel").hidden = false;
+  window.scrollTo(0, 0);
+}
+
+function resetForm() {
+  editing = null; form.reset();
+  $("formTitle").textContent = "New event"; $("save").textContent = "Post"; $("cancel").hidden = true;
+}
+
+// Posters live in Firestore itself (the free plan has no file storage): shrunk to at most 1080 px wide as a JPEG
+// data URL, lowering quality until it is under ~600 KB (a Firestore document holds at most 1 MB).
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 1080 / img.width);
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  for (const q of [0.82, 0.7, 0.58, 0.45, 0.35]) { const url = c.toDataURL("image/jpeg", q); if (url.length < 600_000) return url; }
+  throw new Error("That poster is too detailed to fit. Try a smaller image.");
+}
+
+form.onsubmit = async ev => {
+  ev.preventDefault();
+  $("save").disabled = true; say("Saving…");
+  try {
+    const startsAt = Timestamp.fromDate(new Date(form.startsAt.value));
+    const endsAt = form.endsAt.value ? Timestamp.fromDate(new Date(form.endsAt.value)) : null;
+    if (endsAt && endsAt.toMillis() <= startsAt.toMillis()) throw new Error("The end is before the start.");
+    const last = (endsAt || startsAt).toMillis();
+    const data = {
+      campus: form.campus.value, title: form.title.value.trim(), organiser: form.organiser.value.trim(),
+      venue: form.venue.value.trim(), description: form.description.value.trim(), registerUrl: form.registerUrl.value.trim(),
+      category: form.category.value, price: form.price.value.trim(),
+      startsAt, endsAt,
+      pinnedUntil: form.pinnedUntil.value ? Timestamp.fromDate(new Date(form.pinnedUntil.value + "T23:59")) : null,
+      notify: form.notify.checked,
+      deleteAt: Timestamp.fromMillis(last + 30 * 86400000), // Firestore's TTL policy removes it a month after the event
+    };
+    const file = form.poster.files[0];
+    if (file) {
+      const id = String(Date.now());
+      await setDoc(doc(db, "posters", id), { data: await shrink(file) });
+      data.posterUrl = "fs:" + id;
+      if (editing?.data.posterUrl?.startsWith("fs:")) await deleteDoc(doc(db, "posters", editing.data.posterUrl.slice(3))).catch(() => {});
+    }
+    if (editing) await updateDoc(doc(db, "events", editing.id), data);
+    else await addDoc(collection(db, "events"), { ...data, posterUrl: data.posterUrl || "", status: "live", createdAt: serverTimestamp() });
+    say(editing ? "Saved." : "Posted. Students see it next time the app checks.");
+    resetForm(); load();
+  } catch (e) { say("Couldn't save: " + e.message); }
+  $("save").disabled = false;
+};
+</script>
+</body>
+</html>
