@@ -4,7 +4,7 @@ Paste these into App Store Connect (App Information, and the version page). Appl
 
 ## App Information
 
-- **Name** (30): Clockdown
+- **Name** (30): Clockdown: Amizone Companion (the home-screen name stays "Clockdown"; the user has Amity's permission to use "Amizone")
 - **Subtitle** (30): Classes, attendance & timers
 - **Bundle ID:** com.rishabh.clockdown (if Apple says it's taken: com.elocent.clockdown)
 - **Primary category:** Education · **Secondary:** Productivity
