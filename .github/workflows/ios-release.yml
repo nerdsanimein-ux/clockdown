@@ -1,0 +1,88 @@
+# Builds a signed release of the iPhone app on a cloud Mac and uploads it to App Store Connect.
+# Start it by pushing a tag that begins with "ios-" (e.g. git tag ios-2.2.3-1 && git push origin ios-2.2.3-1).
+# The build then appears in App Store Connect after Apple processes it (about 15-30 minutes); pick it on the version
+# page and submit for review.
+#
+# Needs three repository secrets, from App Store Connect > Users and Access > Integrations > Team Keys (Admin role):
+#   ASC_KEY_ID     the key's Key ID
+#   ASC_ISSUER_ID  the Issuer ID shown above the keys list
+#   ASC_KEY_P8     the whole text of the downloaded AuthKey_XXXX.p8 file
+# With the key, Xcode creates and renews the distribution certificate and profile itself (cloud-managed signing).
+name: iPhone app (App Store upload)
+
+on:
+  push:
+    tags: ["ios-*"]
+
+jobs:
+  upload:
+    runs-on: macos-15-intel # same as the simulator workflow: Apple Silicon runners are often at capacity
+    timeout-minutes: 60
+    env:
+      TEAM_ID: NCGW6BVRRY
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use the newest Xcode (AlarmKit needs Xcode 26)
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version
+      - name: Generate the Xcode project
+        run: brew install xcodegen && cd iosApp && xcodegen generate
+      - name: Give this upload its own build number
+        # Apple refuses a second upload with the same build number. project.yml holds Android's versionCode (27);
+        # each run becomes 27.<run number>, so every upload is unique without editing files.
+        run: |
+          BASE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" iosApp/iosApp/Info.plist)
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BASE.$GITHUB_RUN_NUMBER" iosApp/iosApp/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" iosApp/iosApp/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" iosApp/iosApp/Info.plist
+      - name: Write the App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Archive (signed for the App Store)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Clockdown.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive | tail -60
+          test -d "$RUNNER_TEMP/Clockdown.xcarchive"
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Clockdown.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
