@@ -32,6 +32,12 @@ jobs:
           NEWEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$NEWEST"
           xcodebuild -version
+      - name: Give Gradle more memory on this Mac only
+        # The release iPhone framework (Kotlin/Native, optimised) runs out of the project's 2 GB heap. The user-level
+        # gradle.properties overrides the project's one here without changing the Android build settings.
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
       - name: Generate the Xcode project
         run: brew install xcodegen && cd iosApp && xcodegen generate
       - name: Give this upload its own build number
