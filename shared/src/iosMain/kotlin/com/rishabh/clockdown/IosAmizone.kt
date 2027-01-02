@@ -28,7 +28,7 @@ import kotlin.time.Clock
 class IosReply(val code: Int, val contentType: String?, val body: String, val newCookies: Map<String, String>)
 
 /** How a sync went, in words the screens can show. */
-enum class IosSyncResult { OK, SIGNED_OUT, FAILED, NO_SESSION }
+enum class IosSyncResult { OK, SIGNED_OUT, FAILED, NO_SESSION, NEW_SEMESTER }
 
 /**
  * Amizone on the iPhone: the same requests the Android app makes (see AmizoneSync, AttendanceSync), with the session the
@@ -126,6 +126,8 @@ object IosAmizone {
     /** The attendance list, then each subject's history (gently, one at a time). All or nothing, like Android. */
     suspend fun syncAttendance(cookies: String, ua: String): IosSyncResult {
         val page = fetch("/Academics/MyCourses", emptyMap(), cookies, ua, xhr = false) ?: return IosSyncResult.FAILED
+        // A new semester with no courses listed yet: keep last semester's numbers (the app says so).
+        if (AttendanceParse.emptySemester(page.body) != null) return IosSyncResult.NEW_SEMESTER
         when (pageVerdict(page, AttendanceParse.LIST_MARKER)) { IosSyncResult.OK -> Unit; null -> return IosSyncResult.FAILED; else -> return IosSyncResult.SIGNED_OUT }
         val list = try { AttendanceParse.courses(page.body) } catch (e: Exception) { return IosSyncResult.FAILED }
         val courses = list.mapIndexed { i, c ->

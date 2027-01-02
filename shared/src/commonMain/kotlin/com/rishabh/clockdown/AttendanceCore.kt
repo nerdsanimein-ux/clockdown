@@ -101,6 +101,18 @@ object AttendanceParse {
     const val HISTORY_MARKER = "Attendance Details"
     const val NO_RECORD = "Record Not Exit" // Amizone's own spelling: a course with no history at all
 
+    private val selectedOption = Regex("<option[^>]*\\bselected\\b[^>]*>\\s*([^<]*?)\\s*</option>", RegexOption.IGNORE_CASE)
+
+    /**
+     * My Courses at the start of a semester: Amizone already shows the new semester in its picker, but hasn't listed its
+     * courses yet, so there are no course rows. Returns the semester shown ("2", or "" if unreadable), or null when this
+     * isn't that page. Not a format change: the app keeps last semester's numbers until the courses appear.
+     */
+    fun emptySemester(html: String): String? {
+        if (html.contains(LIST_MARKER) || !html.contains("id=\"CurrentSemesterInfo\"")) return null
+        return selectedOption.find(html)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: ""
+    }
+
     // [\\s\\S] rather than DOT_MATCHES_ALL, which isn't available on iOS: matches across line breaks everywhere.
     private val rowRx = Regex("<tr[^>]*>([\\s\\S]*?)</tr>", RegexOption.IGNORE_CASE)
     private val cellRx = Regex("<td[^>]*data-title=\"([^\"]*)\"[^>]*>([\\s\\S]*?)</td>", RegexOption.IGNORE_CASE)

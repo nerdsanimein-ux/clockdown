@@ -14,8 +14,8 @@ targets:
       path: iosApp/Info.plist
       properties:
         CFBundleDisplayName: Clockdown
-        CFBundleShortVersionString: "2.2.3" # the same version as Android (app/build.gradle.kts versionName)
-        CFBundleVersion: "27" # Android's versionCode; raise it for every upload of the same version
+        CFBundleShortVersionString: "2.2.4" # the same version as Android (app/build.gradle.kts versionName)
+        CFBundleVersion: "28" # Android's versionCode; raise it for every upload of the same version
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false # only Apple's own HTTPS, so no export paperwork

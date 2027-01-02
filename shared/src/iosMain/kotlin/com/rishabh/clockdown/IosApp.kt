@@ -231,7 +231,7 @@ object IosSync {
                 IosSyncResult.OK -> {
                     IosStore.expired = false; IosStore.lastSync = nowMillis()
                     val old = IosStore.attendance()
-                    attFailure = if (IosAmizone.syncAttendance(renewed, ua) == IosSyncResult.OK) null else "network"
+                    attFailure = when (IosAmizone.syncAttendance(renewed, ua)) { IosSyncResult.OK -> null; IosSyncResult.NEW_SEMESTER -> "newsem"; else -> "network" }
                     if (attFailure == null) IosReminders.attendanceChanged(old, IosStore.attendance())
                     IosProfile.sync(renewed, ua, force = manual)
                 }

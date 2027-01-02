@@ -165,4 +165,14 @@ class AttendanceCoreTest {
         assertEquals("75.0", AttMath.percent(18, 24))
         assertEquals("–", AttMath.percent(0, 0))
     }
+
+    @Test fun newSemesterWithNoCoursesIsNotAFormatChange() {
+        // Amizone on 1 Jan 2027: the picker already shows semester 2, the table has its headers but no course rows.
+        val empty = """<select id="CurrentSemesterInfo" onchange="getCourseDetails()"><option value="">Select Semester</option>
+            <option selected="selected" value="2">2</option><option value="1">1</option></select>
+            <table><thead><tr><th>Course Code</th><th>Course Name</th><th>Attendance</th></tr></thead><tbody></tbody></table>"""
+        assertEquals("2", AttendanceParse.emptySemester(empty))
+        assertNull(AttendanceParse.emptySemester(empty.replace("<tbody></tbody>", """<tbody><tr><td data-title="Course Code">CS101</td></tr></tbody>""")))
+        assertNull(AttendanceParse.emptySemester("<html><form id=\"loginform\"></form></html>"))
+    }
 }

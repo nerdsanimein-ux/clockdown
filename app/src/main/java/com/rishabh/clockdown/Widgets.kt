@@ -433,6 +433,7 @@ object Widgets {
             ctx.prefs.getBoolean("attRefreshing", false) -> "↻ Refreshing…"
             expired -> "Reconnect Amizone · last $updated"
             snap == null -> "↻ Tap to load attendance"
+            ctx.attFailure == "newsem" -> "↻ Attendance · last semester"
             ctx.attFailure != null -> "↻ Attendance · ⚠ not refreshed · last $updated"
             else -> "↻ Attendance ${AttMath.percent(snap.attended, snap.total)}% · $updated"
         }
