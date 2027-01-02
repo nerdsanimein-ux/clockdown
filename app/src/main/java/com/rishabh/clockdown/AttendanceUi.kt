@@ -123,6 +123,8 @@ fun AttendanceTab(
                 // Problems first, in plain words. The numbers below always stay: the last ones we confirmed.
                 if (expired) item {
                     Notice("Amizone sign-in needed", "Showing your last known attendance. Tap to reconnect Amizone.", "Reconnect Amizone", onReconnect)
+                } else if (failure == "newsem") item {
+                    Notice("A new semester has started", if (snap != null) "Amizone hasn't listed this semester's courses yet. Showing your final attendance from last semester." else "Amizone hasn't listed this semester's courses yet. They'll show up here as soon as it does.", null, null)
                 } else if (failure == "format") item {
                     Notice("Attendance couldn't be read right now", "Amizone's page may have changed. Showing the last numbers we could read. Try again later.", null, null)
                 } else if (failure != null && snap != null) item {
@@ -236,7 +238,7 @@ private fun EmptyAttendance(connected: Boolean, expired: Boolean, failure: Strin
     Column(Modifier.fillMaxWidth().padding(vertical = 56.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("📋", fontSize = 56.sp)
         Text(
-            if (!connected) "Sign in to Amizone to see your attendance" else if (failure == "format") "Attendance couldn't be read right now" else "No attendance yet",
+            if (!connected) "Sign in to Amizone to see your attendance" else if (failure == "newsem") "No courses on Amizone yet for this semester" else if (failure == "format") "Attendance couldn't be read right now" else "No attendance yet",
             style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp),
         )
         if (connected && !expired) {

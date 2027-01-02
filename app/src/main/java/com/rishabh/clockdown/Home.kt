@@ -852,6 +852,7 @@ private fun AttendanceCard(snap: AttSnapshot?, failure: String?, expired: Boolea
             Text(
                 when {
                     snap == null -> if (expired) "Tap to reconnect Amizone" else "Tap to load your attendance"
+                    failure == "newsem" -> "New semester · last semester's numbers until Amizone lists your courses"
                     failure == "format" -> "Couldn't be read right now. Last numbers from ${AttendanceSync.updatedText(snap.updatedAt)}"
                     watch == 0 -> "Every subject is in the green"
                     else -> "$watch subject${if (watch == 1) "" else "s"} to watch"

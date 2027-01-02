@@ -120,7 +120,7 @@ val Context.attNotifyMarks get() = prefs.getBoolean("attNotifyMarks", true)
 val Context.attNotifyZone get() = prefs.getBoolean("attNotifyZone", true)
 val Context.attUpdatedAt get() = prefs.getLong("attUpdated", 0)
 
-/** The reason the last attendance refresh didn't work ("network", "format"), or null. Never any content. */
+/** The reason the last attendance refresh didn't work ("network", "format"), "newsem" for a new semester with no courses listed yet, or null. Never any content. */
 val Context.attFailure: String? get() = prefs.getString("attFailure", null)
 
 fun Context.zoneOf(c: CourseAtt) = AttMath.zone(c.attended, c.total, attGreen, attYellow)
@@ -139,6 +139,18 @@ object AttendanceParse {
     const val LIST_MARKER = "data-title=\"Course Code\""
     const val HISTORY_MARKER = "Attendance Details"
     const val NO_RECORD = "Record Not Exit" // Amizone's own spelling: a course with no history at all
+
+    private val selectedOption = Regex("<option[^>]*\\bselected\\b[^>]*>\\s*([^<]*?)\\s*</option>", RegexOption.IGNORE_CASE)
+
+    /**
+     * My Courses at the start of a semester: Amizone already shows the new semester in its picker, but hasn't listed its
+     * courses yet, so there are no course rows. Returns the semester shown ("2", or "" if unreadable), or null when this
+     * isn't that page. Not a format change: the app keeps last semester's numbers until the courses appear.
+     */
+    fun emptySemester(html: String): String? {
+        if (html.contains(LIST_MARKER) || !html.contains("id=\"CurrentSemesterInfo\"")) return null
+        return selectedOption.find(html)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: ""
+    }
 
     private val rowRx = Regex("<tr[^>]*>(.*?)</tr>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
     private val cellRx = Regex("<td[^>]*data-title=\"([^\"]*)\"[^>]*>(.*?)</td>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
@@ -310,6 +322,13 @@ object AttendanceSync {
             var page = AmizoneSync.fetch("/Academics/MyCourses", emptyMap(), cookies, ua, xhr = false)
             // Gwalior's My Courses sends its students on to its Flexi Courses page: follow that one hop.
             page.academicsRedirect()?.let { page = AmizoneSync.fetch(it, emptyMap(), cookies, ua, xhr = false) }
+            // A new semester with no courses listed yet: keep last semester's numbers and say so, instead of "couldn't be read".
+            AttendanceParse.emptySemester(page.body)?.let {
+                Session.renew(ctx, page.setCookies)
+                p.edit().putString("attFailure", "newsem").apply()
+                Scheduler.refreshWidget(ctx)
+                return AttResult.OK
+            }
             when (page.verdict(AttendanceParse.LIST_MARKER)) {
                 Verdict.EXPIRED -> return if (AmizoneSync.signedOut(cookies, ua)) AmizoneSync.expired(ctx).let { AttResult.EXPIRED } else unreadable(ctx, "list-${page.shape()}")
                 Verdict.PROBLEM -> return failed(ctx, "network")
